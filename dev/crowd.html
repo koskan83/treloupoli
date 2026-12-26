@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="el">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Πλήθος: δοκιμή</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bde3fa; font: 14px system-ui, sans-serif; color: #34507a; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+      #bar { position: fixed; left: 12px; top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+      #bar button, #info { border: 0; border-radius: 12px; background: #fbfbf7; color: inherit; font: inherit; padding: 8px 12px; }
+      #bar button { cursor: pointer; } #bar button:hover { background: #fff4e0; }
+      #info { position: fixed; left: 12px; bottom: 12px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="bar"></div>
+    <div id="info"></div>
+    <script type="module" src="/dev/crowd.ts"></script>
+  </body>
+</html>
