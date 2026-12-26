@@ -98,3 +98,18 @@
 @media (max-width:620px) { .bt-menu .bt-pick .bt-shut { width:100%; max-width:none; justify-content:center; } }
 .bt-info > * { flex-shrink:0; }
 @media (max-width:620px) { .bt .bt-info .bt-face { width:84px; height:84px; margin:0 auto; } .bt .bt-info .bt-face .bt-photo { width:100%; height:100%; } }
+/* ---- land for sale */
+.bt-landtray { padding:10px; } .bt-landtray section > div { display:flex; gap:10px; }
+.bt .bt-landcard { width:210px; display:grid; grid-template-columns:72px 1fr; align-content:center; align-items:center; gap:2px 12px; padding:9px 12px; } .bt .bt-landcard svg.bt-plot { width:72px; height:60px; grid-row:1 / 4; } .bt .bt-landcard .bt-price { justify-self:start; margin-top:2px; }
+@media (max-width:620px) { .bt-landtray section > div { flex-direction:column; } .bt .bt-landcard { width:240px; } }
+/* ---- first page */
+.bt-menu.bt-home { width:min(520px, 100%); gap:14px; } .bt-home .bt-brand { justify-content:center; } .bt-home .bt-rows { display:grid; gap:12px; }
+.bt-menu .bt-brand:has(.bt-back) { justify-content:flex-start; } .bt .bt-brand .bt-back svg { width:28px; height:28px; }
+.bt .bt-goon { height:76px; justify-content:center; gap:14px; text-align:left; border-radius:26px; } .bt .bt-goon b { display:block; font-size:22px; line-height:1.1; } .bt .bt-goon small { color:inherit; font-size:14.500px; font-weight:700; }
+.bt .bt-home .bt-choice b { font-size:19px; } .bt .bt-home .bt-choice.bt-first1 { background:#FFF1C9; box-shadow:0 4px 0 #f1d78c; }
+.bt-pick .bt-aim { display:flex; align-items:center; gap:8px; margin-top:8px; font-weight:800; color:var(--navy); } .bt .bt-aim svg { flex:none; width:24px; height:24px; }
+.bt-group { display:grid; gap:8px; } .bt-group > h3 { font-size:16px; color:var(--teal); }
+@media (min-width:901px) { .bt-group .bt-path { grid-template-columns:repeat(var(--n), minmax(0, 1fr)); gap:4px 0; } .bt-group .bt-level b { font-size:13.500px; } }
+.bt-path li:first-child::before { display:none; }
+@media (max-width:900px) { .bt-group ~ .bt-pick { position:sticky; bottom:-6px; z-index:2; box-shadow:0 -8px 18px rgb(46 74 120 / .16); } }
+@media (max-width:430px) { .bt .bt-tools { gap:3px; padding:10px 6px; } .bt .bt-tools > :is(.bt-big, .bt-sq) { width:46px; min-width:0; } }

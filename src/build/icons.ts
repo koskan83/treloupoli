@@ -1,6 +1,7 @@
 /** Rounded, thick-line icons in the palette. 28 x 28. */
 const s = (body: string, extra = ''): string => `<svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${extra}>${body}</svg>`;
 export const I = {
+  land: s('<rect x="3.500" y="9" width="12" height="12" rx="2.500" fill="#BFEBDD" stroke="#2FA7A0"/><path d="M18.500 9h3a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-3" stroke="#5AA9E6" stroke-dasharray="3.500 4"/><path d="M8.500 15h10M15.500 11.500 19 15l-3.500 3.500" stroke="#FF9F45"/>'),
   rooms: s('<path d="M4 23.500V7.500a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v16z" fill="#BFEBDD" stroke="#2FA7A0"/><path d="M11 23.500v-8a3 3 0 0 1 6 0v8z" fill="#FF7F6B" stroke="#E5484D" stroke-width="2.200"/><path d="M14 7v4M12 9h4" stroke="#2FA7A0" stroke-width="2.400"/>'),
   items: s('<path d="M7 14V8a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v6" fill="#FFD25E" stroke="#E0A02F"/><path d="M4 13.500a2.500 2.500 0 0 1 5 0V17h10v-3.500a2.500 2.500 0 0 1 5 0V21H4z" fill="#FF9F45" stroke="#D97B22"/><path d="M8 21.500v2M20 21.500v2" stroke="#9A6440"/>'),
   staff: s('<path d="M4.500 24.500c0-5 4-7.500 9.500-7.500s9.500 2.500 9.500 7.500z" fill="#FBFBF7" stroke="#2FA7A0"/><circle cx="14" cy="10" r="5.700" fill="#FFD9B8" stroke="#C98F5B" stroke-width="2.200"/><path d="M8.300 9.500C8.500 5 11 3.500 14 3.500s5.500 1.500 5.700 6c-3 0-5-1-6-2.500-1 1.500-3 2.500-5.400 2.500z" fill="#9A6440" stroke="none"/><path d="m11 18 3 3 3-3" stroke="#2FA7A0" stroke-width="2.200"/>'),

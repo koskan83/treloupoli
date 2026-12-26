@@ -184,7 +184,7 @@ export function buildWorld(scene: THREE.Scene, propsGltf: GLTF | null, opts: Wor
     for (const [k, h] of hung) if (!seen.has(k)) { kill(h.inst); hung.delete(k); }
     hangDirty = true;
   };
-  let hangDirty = true;
+  let hangDirty = true, grownFrom: { w: number; d: number } | null = null;
   const later: (() => void)[] = [];
 
   const spent: Record<string, number> = {};
@@ -195,6 +195,12 @@ export function buildWorld(scene: THREE.Scene, propsGltf: GLTF | null, opts: Wor
     const B = s.map.building, ms = JSON.stringify([s.map]);
     if (ms !== mapSig) {
       mapSig = ms;
+      // the building grew: dust along its new outer walls
+      const was = grownFrom; grownFrom = { ...B };
+      if (was && !first && !opts.still) {
+        if (B.w > was.w) for (let z = B.z; z <= B.z + B.d; z += 1) spark(B.x + B.w, z, 0.6 + Math.random() * 1.4, rnd(0.5), 0.5 + Math.random() * 0.5, Math.random() * 0.25);
+        if (B.d > was.d) for (let x = B.x; x <= B.x + B.w; x += 1) spark(x, B.z + B.d, rnd(0.5), 0.6 + Math.random() * 1.4, 0.5 + Math.random() * 0.5, Math.random() * 0.25);
+      }
       garden?.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
       garden?.removeFromParent();
       group.add((garden = buildGarden(toys, s.map)));

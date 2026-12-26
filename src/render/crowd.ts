@@ -14,25 +14,30 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, cameraProjectionMatrix, dot, floor, fract, int, ivec2, mix, mod, normalLocal, positionLocal, positionView,
-  sin, smoothstep, step, texture, textureLoad, uniform, varying, vec2, vec3, vec4,
+  sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { TICKS_PER_SECOND, type Clip, type Look, type Person } from '../core/types';
+import { TICKS_PER_SECOND, type Clip, type Look, type Mood } from '../core/types';
+import type { Carry, ParkLook } from '../park/core/types';
 import { loadGlb } from '../loader';
 import { P } from '../palette';
 
-const LOOKS: readonly Look[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow',
+export type CrowdLook = Look | ParkLook;
+/** all the looks of the hospital, the default of loadCrowd */
+export const HOSPITAL_LOOKS: readonly CrowdLook[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow',
   'patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip'];
 /** loaded before the first picture; the others when they first turn up */
-const FIRST: readonly Look[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow'];
+const HOSPITAL_FIRST: readonly CrowdLook[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow'];
+/** all the looks of the fun park */
+export const PARK_LOOKS: readonly CrowdLook[] = ['visitor_boy', 'visitor_girl', 'visitor_dad', 'visitor_grandma', 'cleaner', 'handyman', 'mascot'];
 /** drawn instead when the file of a look is missing or broken */
-const standIn = (l: Look): Look => (l === 'handyman' ? 'doctor' : l === 'vip' ? 'receptionist' : 'patient_rainbow');
+const standIn = (l: CrowdLook): CrowdLook => (l === 'handyman' ? 'doctor' : l === 'vip' ? 'receptionist' : PARK_LOOKS.includes(l) ? 'handyman' : 'patient_rainbow');
 /** the bones that carry skin, parents first */
 const JOINTS = ['hips', 'spine', 'chest', 'head', ...['.l', '.r'].flatMap((s) => ['upperarm', 'lowerarm', 'wrist', 'hand'].map((n) => n + s)), ...['.l', '.r'].flatMap((s) => ['upperleg', 'lowerleg', 'foot', 'toes'].map((n) => n + s))];
 /** Clips are the same for everybody, but those round the waist hold their arms higher (raise_arms in characters.py). */
-const WIDE: readonly Look[] = ['patient_balloon', 'patient_ice'];
+const WIDE: readonly CrowdLook[] = ['patient_balloon', 'patient_ice'];
 /** Height above the floor towards which the symptom shrinks when it is cured, in model units. */
-const PIVOT: Partial<Record<Look, number>> = { patient_ice: 0.6, patient_nose: 1.52, patient_bunny: 1.75 };
+const PIVOT: Partial<Record<CrowdLook, number>> = { patient_ice: 0.6, patient_nose: 1.52, patient_bunny: 1.75 };
 const CLIPS: readonly Clip[] = ['Idle', 'Walking_A', 'Sit_Chair_Idle', 'Interact', 'Use_Item', 'Cheer', 'Hit_A'];
 export type Level = 'near' | 'mid' | 'far' | 'tiny';
 const LEVELS: readonly Level[] = ['near', 'mid', 'far', 'tiny'], TINY = 3;
@@ -48,16 +53,67 @@ const REACH = 3.2;         // a person with shadow, as a ball around the waist
 const vary = (n: any): any => varying(n);
 const MORPH_RANGE = 0.25;   // face offsets are stored as 16 bit fractions of this
 /** Gown colours a patient may wear; the first is the one the model was painted with. */
-const GOWNS: Partial<Record<Look, readonly number[]>> = {
+const GOWNS: Partial<Record<CrowdLook, readonly number[]>> = {
   patient_balloon: [P.sky, P.sky, P.mint, P.lilac, P.pink],
   patient_spaghetti: [P.mint, P.mint, P.sky, P.lilac, P.pink],
 };
+
+// ---- fun park: everybody dresses for themselves
+/** colour the clothes were painted with (art/blender/visitors.py), and those they may have instead */
+const PAINTED: Partial<Record<CrowdLook, number>> = { visitor_boy: P.mint, visitor_girl: P.pink, visitor_dad: P.sky, visitor_grandma: P.lilac };
+const CLOTHES: readonly number[] = [P.coral, P.yellow, P.blue, P.green, P.orange, P.lilac, P.aqua, P.pink, P.teal, P.purple];
+/** skins, hairs of the young, hairs of grandmothers; the first of each is the painted one */
+const SKINS = [0xfbcdaa, 0xffc9b4, 0xf0ba94, 0xe3a67c, 0xb67c50, 0x8e5c3c], HAIRS = [0xf2c368, 0xa85a3c, 0x6b4430, 0x352d3f, 0xe2803c], WHITES = [0xefefef, 0xc4c6cf, 0xd6c8e6, 0xf3e3c8];
+const TONES: THREE.Color[] = [...SKINS.map((c) => ratio(c, SKINS[0])), ...HAIRS.map((c) => ratio(c, HAIRS[0])), ...WHITES.map((c) => ratio(c, WHITES[0]))];
+function ratio(to: number, from: number): THREE.Color { const a = new THREE.Color(to), b = new THREE.Color(from); return a.setRGB(a.r / b.r, a.g / b.g, a.b / b.b, THREE.LinearSRGBColorSpace); }
+const SCALE: Partial<Record<CrowdLook, number>> = { visitor_boy: 0.83, visitor_girl: 0.81, visitor_dad: 1.02, visitor_grandma: 0.94, mascot: 1.06 };
+/** What somebody sitting touches, from the point under their feet (y up, z back): small people move so that they still sit on the seat. */
+const SEAT_Y = 0.43, SEAT_Z = -0.5;
+
+/**
+ * What the crowd reads of somebody. A hospital Person and a ParkPerson both fit as they are.
+ *
+ * Fun park:
+ *   const crowd = await loadCrowd(renderer, { looks: PARK_LOOKS });      // no hospital model is fetched
+ *   const bubbles = buildBubbles(crowd, PARK_THOUGHTS);
+ *   scene.add(crowd.group, bubbles.group);
+ *   // every frame; `pose` is called for whoever is 'riding' with a seat
+ *   crowd.sync(state.people, alpha, t, dt, camera, (p, out) => {
+ *     const at = attractionOf(p.attractionId); if (!at) return false;    // false = stand where the simulation says
+ *     seatPose(at.type, p.seat!, secondsSinceStart, def.time, local);    // src/park/core/motion.ts, frame of the footprint centre
+ *     return rideToWorld(local, centreX, centreZ, at.rot, out);
+ *   });
+ *   bubbles.sync(state.people, t, dt, camera);
+ */
+export interface CrowdPerson {
+  id: number; kind: string; look: CrowdLook;
+  x: number; y: number; z: number; yaw: number; px: number; py: number; pz: number; pyaw: number;
+  clip: Clip; mood: Mood; activity: string;
+  // hospital only
+  stage?: string | null; energy?: number; urgent?: boolean; sooty?: boolean;
+  // fun park only
+  seat?: number | null; attractionId?: number | null; /** nausea 0..1; above 0.75 or with the activity 'dizzy' they sway, green in the face */ visitor?: { carry: Carry | null; nausea?: number } | null;
+}
+/** Exact place of a rider in the world: the point under the feet of somebody sitting. yaw 0 = +Z; tilt and roll turn about the X and Z axes of a frame that is itself turned by `frame` about Y. */
+export interface RiderPose { x: number; y: number; z: number; yaw: number; tilt: number; roll: number; frame: number }
+/** Fills `out` (reused, always write all fields) and returns true, or false to leave the person where the simulation has them. */
+export type PoseOf<T extends CrowdPerson = CrowdPerson> = (person: T, out: RiderPose) => boolean;
+/** A pose of seatPose() in the frame of an attraction -> the world. `cx`, `cz` = middle of its footprint, `rot` = quarter turns. */
+export function rideToWorld(p: { x: number; y: number; z: number; yaw: number; tilt: number; roll: number }, cx: number, cz: number, rot: number, out: RiderPose): true {
+  const c = [1, 0, -1, 0][rot & 3], s = [0, 1, 0, -1][rot & 3];
+  out.x = cx + p.x * c + p.z * s; out.y = p.y; out.z = cz - p.x * s + p.z * c;
+  out.frame = (rot & 3) * Math.PI / 2; out.yaw = p.yaw + out.frame; out.tilt = p.tilt; out.roll = p.roll; return true;
+}
+export interface CrowdOptions {
+  /** everybody who may turn up; default: the hospital */ looks?: readonly CrowdLook[];
+  /** fetched before loadCrowd resolves; default: all of `looks` in the park, the common six in the hospital. The others come when they first turn up */ first?: readonly CrowdLook[];
+}
 
 export interface Crowd {
   /** add to the scene once; keep it at the origin */
   readonly group: THREE.Group;
   /** Call once per rendered frame. `alpha` = 0..1 between the last tick and this one, `t`/`dt` = animation time in s (dt 0 = paused). */
-  sync(people: readonly Person[], alpha: number, t: number, dt: number, camera: THREE.Camera): void;
+  sync<T extends CrowdPerson>(people: readonly T[], alpha: number, t: number, dt: number, camera: THREE.Camera, pose?: PoseOf<T>): void;
   pick(raycaster: THREE.Raycaster): number | null;
   setHover(id: number | null): void;
   poke(id: number): void;
@@ -69,21 +125,50 @@ export interface Crowd {
   /** how many people were drawn per level last frame, and the CPU time of `sync` in ms */
   readonly stats: { near: number; mid: number; far: number; tiny: number; hidden: number; ms: number };
   /** test pages only: choose the level by hand */
-  forceLevel: ((p: Person) => Level) | null;
+  forceLevel: ((p: CrowdPerson) => Level) | null;
   /** test pages only: everybody at this clip time, without personal variation */
   freeze: number | null;
 }
 
 // ------------------------------------------------------------------ baked clips
 interface BakedClip { start: number; last: number; duration: number }
-interface Rig { clips: BakedClip[]; /** skin matrices, 12 floats (3 rows) per joint per frame */ skin: Float32Array; /** relative to the parent: quaternion + position, 7 floats */ local: Float32Array; parent: Int8Array; /** inverse bind, 12 floats per joint */ inv: Float32Array; head: number; /** ground speed of the walk clip */ walk: number }
+interface Rig { clips: BakedClip[]; /** skin matrices, 12 floats (3 rows) per joint per frame */ skin: Float32Array; /** relative to the parent: quaternion + position, 7 floats */ local: Float32Array; parent: Int8Array; /** inverse bind, 12 floats per joint */ inv: Float32Array; head: number; /** the lower arm while it holds something, relative to the chest */ hold: THREE.Matrix4; /** ground speed of the walk clip */ walk: number }
+
+/** For an arm (side -1 = right) that points along two directions: matrices of the upper and the lower arm relative to the chest, in the space of the bind pose. */
+function armOf(bind: THREE.Matrix4[], names: string[]): (side: number, d: [V3, V3], upper: THREE.Matrix4, lower: THREE.Matrix4) => void {
+  const p = (n: string): THREE.Vector3 => new THREE.Vector3().setFromMatrixPosition(bind[names.indexOf(n)]), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), t = new THREE.Vector3(), to = new THREE.Vector3(), e2 = new THREE.Vector3();
+  const J = new Map([[-1, '.r'], [1, '.l']].map(([s, n]) => [s as number, { s: p('upperarm' + n), e: p('lowerarm' + n), h: p('hand' + n) }]));
+  return (side, d, upper, lower) => {
+    const { s, e, h } = J.get(side)!, dir = (a: THREE.Vector3, b: THREE.Vector3, k: number): THREE.Quaternion => q.setFromUnitVectors(t.subVectors(b, a).normalize(), to.set(d[k][0] * side, d[k][1], d[k][2]).normalize());
+    dir(s, e, 0); upper.compose(t.copy(s).applyQuaternion(q).negate().add(s), q, one); e2.copy(e).applyMatrix4(upper);
+    dir(e, h, 1); lower.compose(t.copy(e).applyQuaternion(q).negate().add(e2), q, one);
+  };
+}
 
 function put(m: THREE.Matrix4, out: Float32Array, o: number): void {
   const e = m.elements;
   for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) out[o + r * 4 + c] = e[c * 4 + r];
 }
 
-function bakeRig(gltf: GLTF): Rig {
+type V3 = [number, number, number];
+/** A pose made here, in the park only: a clip whose arms point where we want, as directions from the shoulder and from the elbow, x = outwards. `k` = 0..1 through the clip. */
+interface Variant { base: number; seconds: number; right?: (k: number) => [V3, V3]; left?: (k: number) => [V3, V3]; /** turn of the upper body */ twist?: (k: number) => number }
+const HELD: [V3, V3] = [[0.45, -0.8, 0.35], [-0.12, 0.08, 1]], MOUTH: [V3, V3] = [[0.5, -0.15, 0.85], [-0.38, 0.5, 0.8]], STRING: [V3, V3] = [[0.85, -0.5, 0.25], [0.55, 0.75, 0.35]];
+const between = (a: [V3, V3], b: [V3, V3], w: number): [V3, V3] => [0, 1].map((i) => [0, 1, 2].map((k) => a[i][k] + (b[i][k] - a[i][k]) * w)) as [V3, V3];
+const bite = (k: number): number => { const u = Math.min(1, Math.abs(k - 0.5) / 0.28); return smooth((1 - u) * 2.2); };
+/** clips after the seven of the models */
+const HOLD = 7, EAT = 10, KITE = 13, ARMS = 16, SWEEP = 17;
+const VARIANTS: Variant[] = [
+  ...[0, 1, 2].map((base) => ({ base, seconds: 0, right: () => HELD })),
+  ...[0, 1, 2].map((base) => ({ base, seconds: 3.6, right: (k: number) => between(HELD, MOUTH, bite(k)) })),
+  ...[0, 1, 2].map((base) => ({ base, seconds: 0, right: () => STRING })),
+  { base: 2, seconds: 2, right: (k) => [[0.85, 0.5, 0.15], [0.5 + Math.sin(k * 12.566) * 0.22, 0.85, 0.1]], left: (k) => [[0.85, 0.5, 0.15], [0.5 - Math.sin(k * 12.566) * 0.22, 0.85, 0.1]] },
+  { base: 0, seconds: 1.5, right: () => [[0.15, -0.8, 0.45], [-0.3, 0, 0.95]], left: () => [[0.1, -0.8, 0.6], [-0.05, -0.35, 0.9]], twist: (k) => Math.sin(k * Math.PI * 2) * 0.42 },
+];
+/** which of the clips of the models a clip is made from */
+const BASE = [0, 1, 2, 3, 4, 5, 6, ...VARIANTS.map((v) => v.base)];
+
+function bakeRig(gltf: GLTF, park: boolean): Rig {
   const names = JOINTS, J = names.length;
   let skeleton: THREE.Skeleton | null = null;
   gltf.scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) skeleton ??= o.skeleton; });
@@ -100,6 +185,7 @@ function bakeRig(gltf: GLTF): Rig {
   const anims = CLIPS.map((n) => gltf.animations.find((a) => a.name === n)!);
   const clips: BakedClip[] = []; let frames = 0;
   for (const a of anims) { const n = Math.max(1, Math.round(a.duration * RATE)); clips.push({ start: frames, last: n, duration: a.duration }); frames += n + 1; }
+  if (park) for (const v of VARIANTS) { const b = clips[v.base], n = b.last * Math.max(1, Math.round(v.seconds / b.duration)); clips.push({ start: frames, last: n, duration: (b.duration * n) / b.last }); frames += n + 1; }
   const skin = new Float32Array(frames * J * 12), local = new Float32Array(frames * J * 7);
   const mixer = new THREE.AnimationMixer(gltf.scene), m = new THREE.Matrix4(), pi = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
   const foot = names.indexOf('foot.l'), feet: number[][] = [];
@@ -119,11 +205,30 @@ function bakeRig(gltf: GLTF): Rig {
     }
   });
   mixer.stopAllAction(); mixer.uncacheRoot(gltf.scene);
+  const bind = invM.map((b) => b.clone().invert()), arm = armOf(bind, names), hold = new THREE.Matrix4(), chest = names.indexOf('chest'), S = names.map(() => new THREE.Matrix4()), W = names.map(() => new THREE.Matrix4()), up = new THREE.Matrix4();
+  arm(-1, HELD, new THREE.Matrix4(), hold);
+  if (park) VARIANTS.forEach((a, i) => {
+    const c = clips[CLIPS.length + i], b = clips[a.base];
+    for (let f = 0; f <= c.last; f++) {
+      const from = (b.start + (f === c.last ? b.last : f % b.last)) * J, o = (c.start + f) * J, k = f / c.last;
+      for (let j = 0; j < J; j++) S[j].fromArray([0, 1, 2].flatMap((r) => Array.from(skin.subarray((from + j) * 12 + r * 4, (from + j) * 12 + r * 4 + 4))).concat(0, 0, 0, 1)).transpose();
+      if (a.twist) { const w = a.twist(k); for (let j = 0; j < J; j++) if (j === chest || j === names.indexOf('head') || names[j] === 'spine' || /arm|wrist|hand/.test(names[j])) S[j].premultiply(m.makeRotationY(names[j] === 'spine' ? w * 0.4 : w)); }
+      for (const [side, dirs] of [[-1, a.right?.(k)], [1, a.left?.(k)]] as const) if (dirs) {
+        arm(side, dirs, up, m); const e = side < 0 ? '.r' : '.l';
+        S[names.indexOf('upperarm' + e)].multiplyMatrices(S[chest], up); for (const n of ['lowerarm', 'wrist', 'hand']) S[names.indexOf(n + e)].multiplyMatrices(S[chest], m);
+      }
+      for (let j = 0; j < J; j++) {
+        put(S[j], skin, (o + j) * 12); W[j].multiplyMatrices(S[j], bind[j]);
+        if (parent[j] >= 0) m.multiplyMatrices(pi.copy(W[parent[j]]).invert(), W[j]); else m.copy(W[j]);
+        m.decompose(v, q, s); q.toArray(local, (o + j) * 7); v.toArray(local, (o + j) * 7 + 4);
+      }
+    }
+  });
   // the planted foot slides backwards at exactly the speed the body should move forwards
   const low = Math.min(...feet.map((f) => f[0])), n = clips[1].last;
   let sum = 0, cnt = 0;
   for (let i = 0; i < n; i++) { const a = feet[i], b = feet[i + 1]; if (Math.max(a[0], b[0]) < low + 0.03 && b[1] < a[1]) { sum += (a[1] - b[1]) * n / clips[1].duration; cnt++; } }
-  return { clips, skin, local, parent, inv, head: names.indexOf('head'), walk: cnt ? sum / cnt : 1.15 };
+  return { clips, skin, local, parent, inv, head: names.indexOf('head'), hold, walk: cnt ? sum / cnt : 1.15 };
 }
 
 // ------------------------------------------------------------------ static geometry
@@ -157,8 +262,8 @@ function packMorphs(n: number, get: (morph: number, i: number, k: number) => num
   return { mBlink: new THREE.InterleavedBufferAttribute(b, 4, 0, true), mHappy: new THREE.InterleavedBufferAttribute(b, 4, 4, true), mSad: new THREE.InterleavedBufferAttribute(b, 4, 8, true) };
 }
 
-/** The approved character, all its parts in one mesh. `kinds` = run lengths of [count, 0 plain | 1 tinted | 2 glossy]. */
-function nearShape(gltf: GLTF, kinds: number[]): Shape {
+/** The approved character, all its parts in one mesh. `kinds` = run lengths of [count, 0 plain | 1 tinted | 2 glossy | 3 skin | 4 hair | 5 clothes]. */
+function nearShape(gltf: GLTF, kinds: number[], park: boolean): Shape {
   const parts: THREE.SkinnedMesh[] = [];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => { if (o instanceof THREE.SkinnedMesh) parts.push(o); });
@@ -171,7 +276,7 @@ function nearShape(gltf: GLTF, kinds: number[]): Shape {
   }
   const n = own.length, at = (i: number, a: string, k: number): number => own[i][0].geometry.getAttribute(a).getComponent(own[i][1], k);
   const color = new Uint16Array(n * 4); let i = 0;
-  for (let r = 0; r < kinds.length; r += 2) for (let c = 0; c < kinds[r]; c++, i++) color[i * 4 + 3] = Math.round((kinds[r + 1] / 2) * 65535);
+  for (let r = 0; r < kinds.length; r += 2) for (let c = 0; c < kinds[r]; c++, i++) color[i * 4 + 3] = Math.round((kinds[r + 1] / (park ? 8 : 2)) * 65535);
   if (i !== n) console.warn(`[crowd] ${i} surface kinds for ${n} vertices: run art/blender/crowd.py again`);
   for (i = 0; i < n; i++) for (let k = 0; k < 3; k++) color[i * 4 + k] = Math.round(at(i, 'color', k) * 65535);
   const KEY = ['blink', 'happy', 'sad'];
@@ -226,10 +331,22 @@ const soot = (): any => {
   return vary(mix(vec3(1), vec3(0.3, 0.28, 0.34), smoothstep(-0.8, 0.9, n).mul(0.85).add(0.12).mul(k)));
 };
 
-function solidMaterial(poses: any): THREE.MeshStandardNodeMaterial {
+/** Fun park: the person's own colours. Skin and hair are places in TONES, iB.w = skin + 16 * hair; whoever is dizzy (iC.w) goes green in the face. */
+function ownColours(): { skin: any; hair: any; cloth: any } {
+  const b = attribute('iB', 'vec4') as any, tones = uniformArray(TONES, 'color') as any, y = attribute('position', 'vec3') as any;
+  const face = smoothstep(1.15, 1.35, y.y).mul((attribute('iC', 'vec4') as any).w) as any;
+  return { skin: tones.element(int(mod(b.w, 16).add(0.5))).mul(mix(vec3(1), vec3(0.62, 1.02, 0.6), face)), hair: tones.element(int(floor(b.w.div(16)).add(0.5))), cloth: b.rgb };
+}
+
+function solidMaterial(poses: any, park: boolean): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0 });
   m.name = 'crowd_solid';
   m.positionNode = deform(poses, 3, true);
+  if (park) {
+    const c = attribute('color', 'vec4') as any, k = c.a.mul(8), is = (n: number): any => step((k.sub(n) as any).abs(), 0.5), own = ownColours();
+    m.colorNode = vary(c.rgb.mul(mix(mix(mix(vec3(1), own.skin, is(3)), own.hair, is(4)), own.cloth, is(5))));
+    m.roughnessNode = vary(mix(0.62, 0.22, is(2))); return m;
+  }
   const c = attribute('color', 'vec4') as any, gloss = step(0.75, c.a), mask = c.a.mul(2).mul(gloss.oneMinus());
   m.colorNode = vary(c.rgb.mul(mix(vec3(1), (attribute('iB', 'vec4') as any).rgb, mask))).mul(soot());
   m.roughnessNode = vary(mix(0.62, 0.22, gloss));
@@ -258,7 +375,7 @@ class MatteEnvironment extends ((THREE as any).EnvironmentNode as new (env: any)
   }
 }
 
-function paintedMaterial(poses: any, map: THREE.Texture): THREE.Material {
+function paintedMaterial(poses: any, map: THREE.Texture, park: boolean): THREE.Material {
   const m = new MatteMaterial();
   m.name = 'crowd_painted';
   m.positionNode = deform(poses, 2, false);
@@ -267,6 +384,10 @@ function paintedMaterial(poses: any, map: THREE.Texture): THREE.Material {
   const low = step(3.5, face) as any, shift = mix(vec2(mod(face, 2).mul(0.25), floor(face.mul(0.5)).div(3)), vec2(face.sub(6).mul(0.25), 2 / 3), low) as any;
   const at = vary((attribute('uv', 'vec2') as any).add(shift.mul(on)));
   const c = (texture(map, at) as any).depth(int(vary((attribute('iA', 'vec4') as any).w).add(0.5))) as any;
+  if (park) { // alpha: 0 hair, 1/3 skin, 2/3 clothes, 1 as painted (ALPHA in crowd.py). On the face there are no clothes, so skin goes straight to painted
+    const own = ownColours(), k = c.a.mul(3), sat = (x: any): any => x.clamp(0, 1), skin = vary(own.skin), cloth = vary(mix(own.cloth, own.skin.add(1).mul(0.5), on));
+    m.colorNode = c.rgb.mul(mix(mix(vary(own.hair), skin, sat(k)), mix(cloth, vec3(1), sat(k.sub(2))), sat(k.sub(1)))); return m;
+  }
   m.colorNode = c.rgb.mul(mix(vec3(1), vary((attribute('iB', 'vec4') as any).rgb), c.a.oneMinus().mul(2).clamp(0, 1))).mul(soot());
   return m;
 }
@@ -367,6 +488,82 @@ function buildRings(clock: any): Extra {
   return new Extra(g, m, 'crowd_ring');
 }
 
+// ------------------------------------------------------------------ fun park: things people carry
+/** Collects low, soft shapes with vertex colours; `own` marks those that take the colour of the instance. */
+class Clay {
+  pos: number[] = []; nor: number[] = []; col: number[] = []; index: number[] = [];
+  put(g: THREE.BufferGeometry, colour: number, x: number, y: number, z: number, own = 0): this {
+    const o = this.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(colour);
+    for (let i = 0; i < p.count; i++) { this.pos.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z); this.nor.push(n.getX(i), n.getY(i), n.getZ(i)); this.col.push(c.r, c.g, c.b, own); }
+    if (g.index) for (let i = 0; i < g.index.count; i++) this.index.push(g.index.getX(i) + o); else for (let i = 0; i < p.count; i++) this.index.push(i + o);
+    g.dispose(); return this;
+  }
+  /** `move` places the finished thing */
+  done(move?: THREE.Matrix4): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); if (move) g.applyMatrix4(move);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 4)); g.setIndex(this.index); return g;
+  }
+}
+const lathe = (rows: [number, number][], n = 10, from = 0, part = Math.PI * 2): THREE.BufferGeometry => new THREE.LatheGeometry(rows.map(([r, y]) => new THREE.Vector2(r, y)), n, from, part);
+const orb = (r: number, n = 8, m = 6): THREE.BufferGeometry => new THREE.SphereGeometry(r, n, m);
+const FLAVOURS = [P.red, P.yellow, P.blue, P.green, P.purple, P.orange];
+
+interface Things { popcorn: Extra; ice_cream: Extra; lemonade: Extra; balloon: Extra; broom: Extra; broomLow: Extra; stars: Extra; all: Extra[] }
+/** `hold` = lower arm that holds something, relative to the chest. iP = row in the pose texture, number of the colour, phase. */
+function buildThings(poses: any, clock: any, hold: THREE.Matrix4): Things {
+  const at = attribute('iP', 'vec4') as any, row = int(at.x.add(0.5)), hand = JOINTS.indexOf('hand.r'), chest = JOINTS.indexOf('chest'), palette = uniformArray(FLAVOURS.map((c) => new THREE.Color(c)), 'color') as any;
+  const rows = (j: number): any[] => [0, 1, 2].map((k) => (textureLoad(poses, ivec2(int(j * 3 + k), row)) as any).toVar());
+  const paint = (): any => { const c = attribute('color', 'vec4') as any; return vary(c.rgb.mul(mix(vec3(1) as any, palette.element(int(at.y.add(0.5))), c.a))); };
+  /** moves with one bone */
+  const fixed = (joint: number): THREE.Material => {
+    const m = new MatteMaterial(); m.name = 'crowd_thing'; m.colorNode = paint();
+    m.positionNode = Fn(() => { const r = rows(joint), h = vec4(positionLocal, 1) as any, n = normalLocal.toVar(); normalLocal.assign(vec3(dot(r[0].xyz, n), dot(r[1].xyz, n), dot(r[2].xyz, n)).normalize()); return vec3(dot(r[0], h), dot(r[1], h), dot(r[2], h)); })();
+    return m;
+  };
+  // where the palm is: things are modelled upright round it, then taken back into the space of the bone
+  const p = new THREE.Vector3(-0.85, 1.107, 0).applyMatrix4(hold), back = hold.clone().invert().multiply(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)), inHand = fixed(hand);
+  const box = new Clay();
+  for (let i = 0; i < 10; i++) box.put(lathe([[0.001, -0.12], [0.105, -0.12], [0.155, 0.17], [0.13, 0.165]], 1, (i * Math.PI) / 5, Math.PI / 5), i % 2 ? P.white : P.red, 0, 0.02, 0.05);
+  [[0, 0.24, 0], [0.09, 0.2, 0.03], [-0.085, 0.2, 0.05], [0.03, 0.2, 0.1], [0, 0.2, -0.09], [-0.07, 0.21, -0.05], [0.08, 0.2, -0.07]].forEach(([x, y, z], i) => box.put(orb(i ? 0.062 : 0.08, 6, 4), i % 3 === 1 ? P.yellow : P.cream, x, y, z + 0.05));
+  const cone = new Clay().put(lathe([[0.012, -0.17], [0.04, -0.12], [0.115, 0.1], [0.085, 0.115]]), P.wood, 0, 0.02, 0.05).put(orb(0.135, 10, 7), P.white, 0, 0.19, 0.05, 0.75).put(orb(0.105, 10, 7), P.cream, 0, 0.345, 0.05).put(orb(0.042, 6, 5), P.red, 0, 0.46, 0.05);
+  const cup = new Clay().put(lathe([[0.001, -0.13], [0.085, -0.13], [0.115, 0.13], [0.125, 0.14], [0.115, 0.155], [0.001, 0.15]]), P.yellow, 0, 0.02, 0.05).put(lathe([[0.1, -0.03], [0.108, -0.028], [0.117, 0.05], [0.11, 0.052]]), P.white, 0, 0.02, 0.05);
+  cup.put(new THREE.CylinderGeometry(0.016, 0.016, 0.26, 5).rotateZ(-0.25), P.coral, 0.03, 0.27, 0.05).put(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 10).rotateX(Math.PI / 2), P.orange, -0.09, 0.2, 0.08).put(new THREE.CylinderGeometry(0.055, 0.055, 0.036, 10).rotateX(Math.PI / 2), P.cream, -0.09, 0.2, 0.08);
+  // broom: 0 = middle of the hand, bristles below
+  const sweep = (): Clay => new Clay().put(new THREE.CylinderGeometry(0.028, 0.028, 1.18, 7), P.wood, 0, 0.03, 0).put(orb(0.036, 7, 5), P.wood, 0, 0.62, 0).put(new THREE.CylinderGeometry(0.1, 0.13, 0.1, 10).scale(1.5, 1, 0.75), P.coral, 0, -0.58, 0).put(lathe([[0.13, 0.13], [0.2, -0.14], [0.15, -0.16], [0.001, -0.155]]).scale(1.45, 1, 0.7), P.yellow, 0, -0.74, 0);
+  const upright = new THREE.Matrix4().makeTranslation(-0.07, 0.02 - (p.y - 0.92), 0.08);
+  // while sweeping it points from the belly to the floor in front and turns with the chest
+  const from = new THREE.Vector3(-0.2, 1.02, 0.36), to = new THREE.Vector3(0.12, 0.07, 1.0), low = new THREE.Matrix4().compose(from.clone().lerp(to, 0.42), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), to.clone().sub(from).normalize()), new THREE.Vector3(0.95, 0.95, 0.95));
+
+  // a balloon always points up: only the hand comes from the bone
+  const kite = new Clay().put(new THREE.CylinderGeometry(0.009, 0.009, 1.15, 3, 5, true).translate(0, 0.575, 0), P.white, 0, 0, 0).put(lathe([[0.05, 0], [0.012, 0.05], [0.12, 0.13], [0.235, 0.29], [0.275, 0.44], [0.245, 0.58], [0.15, 0.69], [0.001, 0.73]], 12), P.white, 0, 1.12, 0, 1).put(orb(0.045, 6, 4).scale(0.8, 1.4, 0.5), P.white, -0.12, 1.68, 0.2);
+  const air = new MatteMaterial(); air.name = 'crowd_balloon'; air.colorNode = paint();
+  air.positionNode = Fn(() => {
+    const r = rows(hand), h = vec4(-0.85, 1.107, 0, 1) as any, v = positionLocal as any, k = v.y.div(1.15).clamp(0, 1.6) as any, u = clock.mul(1.3).add(at.z.mul(40)) as any, sway = (f: number, o: number): any => (sin(u.mul(f).add(o)) as any).mul(k).mul(0.09);
+    return (vec3(dot(r[0], h), dot(r[1], h), dot(r[2], h)) as any).add(v).add(vec3(sway(1, 0).mul(k), sway(1.37, 0).mul(0.6), sway(0.83, 1).mul(k)));
+  })();
+
+  // four small stars that circle over a dizzy head
+  const sp: number[] = [], sn: number[] = [], ring: number[] = [], si: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const o = sp.length / 3; sp.push(0, 0, 0.035, 0, 0, -0.035); sn.push(0, 0, 1, 0, 0, -1); ring.push(i / 4, i / 4);
+    for (let j = 0; j < 10; j++) { const a = (j * Math.PI) / 5, r = j % 2 ? 0.085 : 0.18; sp.push(Math.sin(a) * r, Math.cos(a) * r, 0); sn.push(Math.sin(a), Math.cos(a), 0); ring.push(i / 4); }
+    for (let j = 0; j < 10; j++) { const a = o + 2 + j, b = o + 2 + ((j + 1) % 10); si.push(o, b, a, o + 1, a, b); }
+  }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('normal', new THREE.Float32BufferAttribute(sn, 3)); sg.setAttribute('ring', new THREE.Float32BufferAttribute(ring, 1)); sg.setIndex(si);
+  const sm = new THREE.MeshBasicNodeMaterial({ color: P.yellow }); sm.name = 'crowd_stars';
+  sm.positionNode = Fn(() => {
+    const a = (attribute('ring', 'float') as any).mul(Math.PI * 2).add(clock.mul(2.4)), c = a.cos(), s = a.sin(), v = positionLocal as any, n = normalLocal.toVar() as any;
+    normalLocal.assign(vec3(n.x.mul(c).add(n.z.mul(s)), n.y, n.z.mul(c).sub(n.x.mul(s))));
+    return vec3(v.x.mul(c).add(s.mul(v.z.add(0.5))), v.y.add(sin(a.mul(2)).mul(0.06)), c.mul(v.z.add(0.5)).sub(v.x.mul(s))).mul(at.w).add(at.xyz);
+  })();
+
+  const T = { popcorn: new Extra(box.done(back), inHand, 'crowd_popcorn'), ice_cream: new Extra(cone.done(back), inHand, 'crowd_ice_cream'), lemonade: new Extra(cup.done(back), inHand, 'crowd_lemonade'), balloon: new Extra(kite.done(), air, 'crowd_balloon'),
+    broom: new Extra(sweep().done(back.clone().multiply(upright)), inHand, 'crowd_broom'), broomLow: new Extra(sweep().done(low), fixed(chest), 'crowd_broom_low'), stars: new Extra(sg, sm, 'crowd_stars') };
+  for (const x of [T.balloon, T.broom, T.broomLow]) x.mesh.castShadow = true;
+  for (const x of [T.popcorn, T.ice_cream, T.lemonade, T.broom, T.broomLow]) x.mesh.receiveShadow = true;
+  return { ...T, all: Object.values(T) };
+}
+
 // ------------------------------------------------------------------ people
 const smooth = (x: number): number => { const v = x < 0 ? 0 : x > 1 ? 1 : x; return v * v * (3 - 2 * v); };
 const hash = (id: number, k: number): number => { let a = Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(k + 7, 0x85ebca6b); a = Math.imul(a ^ (a >>> 15), 0x2c1b3c6d); a = Math.imul(a ^ (a >>> 12), 0x297a2d39); return ((a ^ (a >>> 15)) >>> 0) / 4294967296; };
@@ -380,27 +577,37 @@ class Actor {
   bounce = 99; joy = 0; blink = -1; nextBlink = 0; happy = 0; sad = 0; floating = 0; grow = 0; cured = 0; tired = 0; sooty = 0;
   scale = 1; pace = 1; phase = 0; jitter = 1; tr = 1; tg = 1; tb = 1;
   hx = 0; hy = 0; hz = 0;
-  reset(p: Person, look: number, t: number): void {
+  // fun park: colours of skin and hair, on a ride 0..1 with the last place there, how fast it goes, sitting 0..1, dizzy 0..1
+  tone = -1; ride = 0; riding = false; rx = 0; ry = 0; rz = 0; ryaw = 0; rtilt = 0; rroll = 0; rframe = 0; rush = 0; sat = 0; dizzy = 0;
+  reset(p: CrowdPerson, look: number, t: number): void {
     this.id = p.id; this.look = look; this.level = TINY; this.cured = p.stage === 'done' ? 1 : 0; this.tired = drowsy(p); this.sooty = p.sooty ? 1 : 0; this.seen = false;
     this.x = p.x; this.y = p.y; this.z = p.z; this.yaw = p.yaw; this.lift = 0; this.speed = 0; this.fade = 1; this.once = false;
     this.bounce = 99; this.joy = 0; this.blink = -1; this.nextBlink = t + hash(p.id, 5) * 4; this.grow = 0;
     this.happy = p.mood === 'happy' ? 0.55 : 0; this.sad = p.mood === 'sad' ? 0.8 : 0;
     this.scale = 0.96 + hash(p.id, 1) * 0.08; this.pace = 0.92 + hash(p.id, 2) * 0.16; this.phase = hash(p.id, 3); this.jitter = 0.94 + hash(p.id, 4) * 0.12;
     this.clip = CLIPS.indexOf(p.clip); this.time = this.phase * 10; this.floating = p.look === 'patient_balloon' && !p.clip.startsWith('Sit') ? 1 : 0;
-    this.tr = this.tg = this.tb = 1;
+    this.tr = this.tg = this.tb = 1; this.tone = -1; this.ride = 0; this.riding = false; this.rush = 0; this.sat = p.clip === 'Sit_Chair_Idle' ? 1 : 0; this.dizzy = 0;
+    this.scale *= SCALE[p.look] ?? 1;
+    const own = PAINTED[p.look];
+    if (own !== undefined) {
+      const c = ratio(CLOTHES[Math.floor(hash(p.id, 6) * CLOTHES.length)], own); this.tr = c.r; this.tg = c.g; this.tb = c.b;
+      const k = Math.floor(hash(p.id, 7) * SKINS.length), h = hash(p.id, 8); // dark skin goes with dark hair
+      this.tone = k + 16 * (SKINS.length + (p.look === 'visitor_grandma' ? HAIRS.length + Math.floor(h * WHITES.length) : k > 3 ? 2 + Math.floor(h * 2) : Math.floor(h * HAIRS.length)));
+    } else if (PARK_LOOKS.includes(p.look)) this.tone = 0; // counts only where a model has such parts
     const g = GOWNS[p.look];
     if (g) { cA.setHex(g[Math.floor(hash(p.id, 6) * g.length)]); cB.setHex(g[0]); this.tr = cA.r / cB.r; this.tg = cA.g / cB.g; this.tb = cA.b / cB.b; }
   }
 }
 /** 0 = awake .. 1 = nearly asleep on their feet */
-const drowsy = (p: Person): number => (p.kind === 'staff' && p.activity !== 'resting' ? Math.min(1, Math.max(0, (0.35 - p.energy) / 0.25)) : 0);
+const drowsy = (p: CrowdPerson): number => (p.kind === 'staff' && p.activity !== 'resting' ? Math.min(1, Math.max(0, (0.35 - (p.energy ?? 1)) / 0.25)) : 0);
 const cA = new THREE.Color(), cB = new THREE.Color();
 const IDLE = 0, WALK = 1, SIT = 2, CHEER = 5;
 
 /** One look: its light models, and the full one once somebody has been near. */
-interface Kind { name: Look; layer: number; state: 'none' | 'loading' | 'ready' | 'missing'; full: 'none' | 'loading' | 'ready' | 'missing'; kinds: number[]; rig: Rig; top: number; /** per level; empty until loaded */ batches: Batch[]; hulls: Batch[] }
+interface Kind { name: CrowdLook; layer: number; state: 'none' | 'loading' | 'ready' | 'missing'; full: 'none' | 'loading' | 'ready' | 'missing'; kinds: number[]; rig: Rig; top: number; /** per level; empty until loaded */ batches: Batch[]; hulls: Batch[] }
 
-export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> {
+export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptions = {}): Promise<Crowd> {
+  const LOOKS = opts.looks ?? HOSPITAL_LOOKS, FIRST = opts.first ?? (opts.looks ? LOOKS : HOSPITAL_FIRST), basis: CrowdLook = LOOKS.includes('doctor') ? 'doctor' : 'handyman', park = LOOKS.some((l) => l in PAINTED);
   const base = import.meta.env.BASE_URL + 'models/', width = JOINTS.length * 3;
   const group = new THREE.Group(); group.name = 'crowd';
 
@@ -420,17 +627,17 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
   });
 
   // ---- materials, shared by all looks
-  const clock = uniform(0), solid = solidMaterial(poses), hullWidth = uniform(0), painted = pictures.map((t) => paintedMaterial(poses, t));
+  const clock = uniform(0), solid = solidMaterial(poses, park), hullWidth = uniform(0), painted = pictures.map((t) => paintedMaterial(poses, t, park));
   const hullMats = LEVELS.map((lv) => hullMaterial(poses, lv, hullWidth)), rain = buildRain(clock), rings = buildRings(clock);
   const materials: THREE.Material[] = [solid, ...painted, ...hullMats, rain.mesh.material as THREE.Material, rings.mesh.material as THREE.Material];
   group.add(rain.mesh, rings.mesh);
 
   // ---- looks
   const kinds: Kind[] = LOOKS.map((name, layer) => ({ name, layer, state: 'none', full: 'none', kinds: [], rig: null as unknown as Rig, top: 2.4, batches: [], hulls: [] }));
-  const bodies = new Map<Look, Promise<GLTF | null>>(), body = (l: Look): Promise<GLTF | null> => { let g = bodies.get(l); if (!g) bodies.set(l, g = loadGlb(`${base}characters/${l}.glb`)); return g; };
-  const rigs = new Map<Look, Promise<Rig>>(), rigOf = (l: Look): Promise<Rig> => {
-    const from: Look = WIDE.includes(l) ? 'patient_balloon' : 'doctor'; let r = rigs.get(from);
-    if (!r) rigs.set(from, r = body(from).then((g) => { if (!g) throw new Error(`[crowd] characters/${from}.glb is missing`); return bakeRig(g); }));
+  const bodies = new Map<CrowdLook, Promise<GLTF | null>>(), body = (l: CrowdLook): Promise<GLTF | null> => { let g = bodies.get(l); if (!g) bodies.set(l, g = loadGlb(`${base}characters/${l}.glb`)); return g; };
+  const rigs = new Map<CrowdLook, Promise<Rig>>(), rigOf = (l: CrowdLook): Promise<Rig> => {
+    const from: CrowdLook = WIDE.includes(l) ? 'patient_balloon' : basis; let r = rigs.get(from);
+    if (!r) rigs.set(from, r = body(from).then((g) => { if (!g) throw new Error(`[crowd] characters/${from}.glb is missing`); return bakeRig(g, park); }));
     return r;
   };
   let gone = false;
@@ -465,13 +672,15 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     k.full = 'loading';
     const g = await body(k.name); if (gone) return;
     if (!g) { k.full = 'missing'; return; }
-    addLevel(k, 0, nearShape(g, k.kinds)); k.full = 'ready'; bodies.delete(k.name);
+    addLevel(k, 0, nearShape(g, k.kinds, park)); k.full = 'ready'; bodies.delete(k.name);
   };
+  const things = park ? buildThings(poses, clock, (await rigOf(basis)).hold) : null;
+  if (things) for (const x of things.all) { group.add(x.mesh); materials.push(x.mesh.material as THREE.Material); }
   await Promise.all(FIRST.map((l) => load(kinds[LOOKS.indexOf(l)])));
   /** what to draw for this look right now; undefined = wait a moment */
-  const kindOf = (l: Look): Kind | undefined => {
+  const kindOf = (l: CrowdLook): Kind | undefined => {
     let k: Kind | undefined = kinds[LOOKS.indexOf(l)];
-    if (!k || k.state === 'missing') k = kinds[LOOKS.indexOf(standIn(l))];
+    if (!k || k.state === 'missing') k = kinds[Math.max(0, LOOKS.indexOf(standIn(l)))];
     if (k.state === 'none') void load(k);
     if (k.state === 'missing') k = kinds.find((o) => o.state === 'ready') ?? k;
     return k.state === 'ready' ? k : undefined;
@@ -531,7 +740,29 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     }
   };
 
-  const update = (a: Actor, p: Person, alpha: number, t: number, dt: number): void => {
+  const seat: RiderPose = { x: 0, y: 0, z: 0, yaw: 0, tilt: 0, roll: 0, frame: 0 }, M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4();
+  /** Fun park: people on a ride hop on and off, and stay fixed to their seat in between. */
+  const board = (a: Actor, p: CrowdPerson, dt: number, seatOf: PoseOf | undefined): void => {
+    const on = p.seat != null && p.activity === 'riding' && !!seatOf && seatOf(p, seat);
+    if (on) {
+      if (a.riding && dt > 0) { const v = Math.hypot(seat.x - a.rx, seat.y - a.ry, seat.z - a.rz) / dt; a.rush += (Math.min(v, 12) - a.rush) * (1 - Math.exp(-dt * 3)); }
+      a.rx = seat.x; a.ry = seat.y; a.rz = seat.z; a.ryaw = seat.yaw; a.rtilt = seat.tilt; a.rroll = seat.roll; a.rframe = seat.frame;
+      if (!a.riding && (!a.seen || Math.hypot(a.x - a.rx, a.z - a.rz) > 9)) a.ride = 1; // too far for a hop
+    } else { a.rush = 0; if (a.riding && Math.hypot(a.x - a.rx, a.z - a.rz) > 9) a.ride = 0; }
+    a.riding = on; a.ride = on ? Math.min(1, a.ride + (dt || 1) * 2.4) : Math.max(0, a.ride - (dt || 1) * 2.4);
+    if (a.ride <= 0) return;
+    const k = smooth(a.ride); let turn = mod1(a.ryaw - a.yaw, Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2;
+    a.x += (a.rx - a.x) * k; a.y += (a.ry - a.y) * k + Math.sin(a.ride * Math.PI) * 0.5; a.z += (a.rz - a.z) * k; a.yaw += turn * k;
+  };
+  /** Fun park: the clip with the arms that go with what somebody holds or feels. */
+  const dress = (a: Actor, p: CrowdPerson, want: number, t: number): number => {
+    if (a.riding) { want = SIT; if (a.rush > 2.2 && mod1(t * 0.13 * a.pace + a.phase * 7, 1) < Math.min(0.8, (a.rush - 1.8) * 0.22)) return ARMS; }
+    if (p.look === 'cleaner') return p.activity === 'sweeping' ? SWEEP : want === IDLE || want === WALK ? HOLD + want : want;
+    const c = p.visitor?.carry; if (!c || want > SIT) return want;
+    return (c === 'balloon' ? KITE : p.activity === 'eating' ? EAT : HOLD) + want;
+  };
+
+  const update = (a: Actor, p: CrowdPerson, alpha: number, t: number, dt: number, seatOf: PoseOf | undefined): void => {
     const kind = kinds[a.look], rig = kind.rig;
     // ---- where
     const dx = p.x - p.px, dz = p.z - p.pz, dist = Math.hypot(dx, dz), jump = dist > 3;
@@ -539,6 +770,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     a.x = p.px + dx * k; a.y = p.py + (p.y - p.py) * k; a.z = p.pz + dz * k;
     let turn = mod1(p.yaw - p.pyaw, Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2;
     a.yaw = p.pyaw + turn * k;
+    if (park) board(a, p, dt, seatOf);
     const goal = jump ? 0 : dist * TICKS_PER_SECOND;
     a.speed += (goal - a.speed) * (1 - Math.exp(-dt * 14));
 
@@ -547,9 +779,10 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     if (want === WALK && crowd.freeze === null && goal < 0.05 && a.speed < 0.12) want = IDLE; // someone blocking the way: do not march on the spot
     const ice = p.look === 'patient_ice';
     if (ice && want === WALK && a.cured < 0.5) want = IDLE; // an ice cube cannot walk, it slides
-    if (a.once && (a.time >= rig.clips[a.clip].duration - 0.3 || want === WALK || want === SIT)) { a.once = false; if (want !== a.clip) start(a, want, 0.3, a.phase * 10); }
-    else if (!a.once && want !== a.clip) start(a, want, want === SIT || a.clip === SIT ? 0.35 : 0.22, want === IDLE || want === WALK ? a.phase * 10 : 0);
-    const rate = (c: number): number => (c === WALK ? Math.min(2.6, Math.max(0.35, a.speed / (rig.walk * a.scale))) : c === IDLE || c === SIT ? a.pace : 1);
+    if (park && crowd.freeze === null) want = dress(a, p, want, t);
+    if (a.once && (a.time >= rig.clips[a.clip].duration - 0.3 || BASE[want] === WALK || BASE[want] === SIT)) { a.once = false; if (want !== a.clip) start(a, want, 0.3, a.phase * 10); }
+    else if (!a.once && want !== a.clip) start(a, want, (BASE[want] === SIT) !== (BASE[a.clip] === SIT) || want < 7 && want === SIT ? 0.35 : 0.22, BASE[want] === BASE[a.clip] ? a.time : BASE[want] === IDLE || BASE[want] === WALK ? a.phase * 10 : 0);
+    const rate = (k: number): number => { const c = BASE[k]; return c === WALK ? Math.min(2.6, Math.max(0.35, a.speed / (rig.walk * a.scale))) : c === IDLE || c === SIT ? a.pace : 1; };
     a.time += dt * rate(a.clip);
     if (a.fade < 1) { a.oldTime += dt * rate(a.old); a.fade = Math.min(1, a.fade + dt / a.fadeLen); }
 
@@ -573,6 +806,11 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     }
     if (ice && crowd.freeze === null && a.cured < 0.5) { const v = Math.min(1, a.speed); rx += v * 0.1; rz += v * Math.sin(t * 5 + a.phase * 9) * 0.05; ry += v * Math.sin(t * 2.3 + a.phase * 20) * 0.16; }
     if (a.tired > 0.02 && !sits && crowd.freeze === null) rx += a.tired * (0.09 + 0.05 * Math.sin(t * 1.3 + a.phase * 9));
+    if (park) {
+      const ill = p.activity === 'dizzy' || (p.visitor?.nausea ?? 0) > 0.75 ? 1 : 0; a.dizzy += (ill - a.dizzy) * (crowd.freeze !== null ? 1 : 1 - Math.exp(-dt * 3));
+      if (a.dizzy > 0.02 && !a.riding) { const u = t * 2.1 + a.phase * 40; rz += a.dizzy * Math.sin(u) * 0.13; rx += a.dizzy * Math.sin(u * 0.73 + 1) * 0.07; ry += a.dizzy * Math.sin(u * 0.61) * 0.35; }
+      a.sat += ((BASE[a.clip] === SIT ? 1 : 0) - a.sat) * (1 - Math.exp(-dt * 12));
+    }
     if (a.bounce < 1.6) {
       a.bounce += dt;
       const e = Math.exp(-a.bounce * 4.2) * Math.sin(a.bounce * 17) * 0.3;
@@ -585,6 +823,11 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     A[4] = (cx * wz + wx * cz * wy) * sx; A[5] = (cx * cz - wx * wz * wy) * sy; A[6] = -wx * cy * sx; A[7] = a.y + up;
     A[8] = (wx * wz - cx * cz * wy) * sx; A[9] = (wx * cz + cx * wz * wy) * sy; A[10] = cx * cy * sx; A[11] = a.z;
     a.lift = up;
+    if (a.ride > 0) { // the ride turns and leans the whole person
+      const k = smooth(a.ride), e = M1.makeRotationY(a.rframe).multiply(M2.makeRotationZ(a.rroll * k)).multiply(M2.makeRotationX(a.rtilt * k)).multiply(M2.makeRotationY(ry - a.rframe)).elements;
+      for (let i = 0; i < 3; i++) { A[i * 4] = e[i] * sx; A[i * 4 + 1] = e[4 + i] * sy; A[i * 4 + 2] = e[8 + i] * sx; }
+    }
+    if (a.sat > 0.01 && a.tone >= 0) { const y = SEAT_Y * (1 / a.scale - 1) * a.sat, z = SEAT_Z * (1 / a.scale - 1) * a.sat; for (let i = 0; i < 12; i += 4) A[i + 3] += A[i + 1] * y + A[i + 2] * z; }
 
     // ---- face
     if (t > a.nextBlink) { a.blink = 0; a.nextBlink = t + 1.8 + Math.random() * 3.6; }
@@ -592,7 +835,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     if (a.blink >= 0) { a.blink += dt; if (a.blink > 0.2) a.blink = -1; }
     a.joy = Math.max(0, a.joy - dt);
     const e = 1 - Math.exp(-dt * 7);
-    a.happy += ((p.mood === 'happy' ? 0.55 : 0) - a.happy) * e; a.sad += ((p.mood === 'sad' ? 0.8 : 0) - a.sad) * e;
+    a.happy += ((p.mood === 'happy' || a.clip === ARMS ? 0.55 : 0) - a.happy) * e; a.sad += ((p.mood === 'sad' && a.clip !== ARMS ? 0.8 : 0) - a.sad) * e;
     if (p.look === 'patient_rainbow') { cA.setHSL(crowd.freeze !== null ? 0.52 : (t * 0.09 + 0.02 + a.phase) % 1, 0.68, 0.66); a.tr = cA.r; a.tg = cA.g; a.tb = cA.b; }
 
     writePose(a, rig);
@@ -604,14 +847,14 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     const j = smooth(a.joy * 2), mood = a.sad > 0.4 ? 2 : a.happy > 0.27 ? 1 : 0;
     const nap = a.tired > 0.1 && mod1(now + a.phase * 9, 3.4) < 0.5 + a.tired * 1.3; // heavy eyelids
     d[o] = a.row; d[o + 1] = j > 0.5 ? 3 : nap || (a.blink > 0.04 && a.blink < 0.16) ? 4 + mood : mood; d[o + 2] = smooth(a.cured); d[o + 3] = kinds[a.look].layer;
-    d[o + 4] = a.tr; d[o + 5] = a.tg; d[o + 6] = a.tb; d[o + 7] = PIVOT[LOOKS[a.look]] ?? 1.9;
-    d[o + 8] = Math.max(j, nap ? 0.92 : a.tired * 0.45, a.blink < 0 ? 0 : Math.sin(Math.min(1, a.blink / 0.2) * Math.PI)); d[o + 9] = Math.max(a.happy, j); d[o + 10] = a.sad * (1 - j); d[o + 11] = a.sooty;
+    d[o + 4] = a.tr; d[o + 5] = a.tg; d[o + 6] = a.tb; d[o + 7] = a.tone >= 0 ? a.tone : PIVOT[LOOKS[a.look]] ?? 1.9;
+    d[o + 8] = Math.max(j, nap ? 0.92 : a.tired * 0.45, a.blink < 0 ? 0 : Math.sin(Math.min(1, a.blink / 0.2) * Math.PI)); d[o + 9] = Math.max(a.happy, j); d[o + 10] = a.sad * (1 - j); d[o + 11] = park ? a.dizzy : a.sooty;
   };
 
   const crowd: Crowd = {
     group, stats, forceLevel: null, freeze: null,
     get ready() { return kinds.every((k) => k.state !== 'loading' && k.full !== 'loading'); },
-    sync(people, alpha, t, dt, camera) {
+    sync(people, alpha, t, dt, camera, seatOf) {
       const t0 = performance.now(), n = people.length;
       stamp++; now = t; clock.value = t % 1000;
       if (n > rows || (rows > 128 && n < rows / 4)) {
@@ -625,7 +868,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
       eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(fwd);
       const px = (HEIGHT * size.y * pc.projectionMatrix.elements[5]) / 2;
       for (const k of kinds) for (const b of k.batches) if (b) b.count = 0;
-      rain.count = rings.count = 0;
+      rain.count = rings.count = 0; if (things) for (const x of things.all) x.count = 0;
       stats.near = stats.mid = stats.far = stats.tiny = stats.hidden = 0;
 
       for (let i = 0; i < n; i++) {
@@ -636,7 +879,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
         if (!kind) { a.look = -1; a.stamp = stamp; a.seen = false; a.x = a.hx = p.x; a.y = p.y; a.hy = p.y + 2.4; a.z = a.hz = p.z; stats.hidden++; continue; } // its model is on the way
         if (a.look !== kind.layer) a.reset(p, kind.layer, t);
         a.stamp = stamp; a.row = i;
-        update(a, p, alpha, t, dt);
+        update(a, p, alpha, t, dt, seatOf as PoseOf | undefined);
         // ---- detail level. People just outside the picture stay in, their shadows may reach into it.
         ball.center.set(a.x, a.y + 1.1, a.z);
         if (!frustum.intersectsSphere(ball)) { stats.hidden++; a.seen = false; continue; }
@@ -656,11 +899,16 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
         a.drawn = lv; instance(a, b.data, o);
         if (p.look === 'patient_cloud' && a.cured < 0.9 && kind.name === p.look) rain.add(a.hx, a.hy - 0.62, a.hz, Math.round((1 - a.cured) * 16) + mod1(a.yaw / (Math.PI * 2), 1) * 0.999);
         if (p.urgent && p.stage !== 'done') rings.add(a.x, a.y + 0.06, a.z, 1);
+        if (!things) continue;
+        const carry = p.visitor?.carry;
+        if (carry) things[carry].add(i, Math.floor(hash(p.id, 9) * 6), a.phase, 1);
+        else if (p.look === 'cleaner') things[a.clip === SWEEP ? 'broomLow' : 'broom'].add(i, 0, 0, 1);
+        if (a.dizzy > 0.1) things.stars.add(a.hx, a.hy - 0.1, a.hz, a.dizzy * a.scale);
       }
       if (actors.size > n) for (const a of actors.values()) if (a.stamp !== stamp) { actors.delete(a.id); pool.push(a); }
 
       for (const k of kinds) for (const b of k.batches) b?.flush();
-      rain.flush(); rings.flush();
+      rain.flush(); rings.flush(); if (things) for (const x of things.all) x.flush();
       poseTex.needsUpdate = true;
 
       // ---- hover outline
@@ -688,13 +936,13 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer): Promise<Crowd> 
     poke(id) {
       const a = actors.get(id); if (!a) return;
       a.bounce = 0; a.joy = 2.4; a.nextBlink = now + 3;
-      if (!a.once && a.clip !== SIT && a.clip !== WALK && a.clip !== CHEER) { start(a, CHEER, 0.15, 0); a.once = true; }
+      if (!a.once && !a.riding && BASE[a.clip] !== SIT && BASE[a.clip] !== WALK && a.clip !== CHEER && a.clip !== SWEEP) { start(a, CHEER, 0.15, 0); a.once = true; }
     },
     headOf(id, out) { const a = actors.get(id); if (!a) return false; out.set(a.hx, a.hy, a.hz); return true; },
     dispose() {
       gone = true;
       for (const k of kinds) for (const b of [...k.batches, ...k.hulls]) if (b) { b.mesh.geometry.dispose(); b.mesh.removeFromParent(); }
-      rain.mesh.geometry.dispose(); rings.mesh.geometry.dispose();
+      for (const x of [rain, rings, ...(things?.all ?? [])]) x.mesh.geometry.dispose();
       for (const m of materials) m.dispose();
       for (const t of pictures) t.dispose();
       poseTex.dispose(); actors.clear(); pool.length = 0; group.removeFromParent();

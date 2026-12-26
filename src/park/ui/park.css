@@ -1,0 +1,57 @@
+/* Only what the park adds; the language is that of src/build/build.css and panels.css. */
+.pk .bt-title h1 { white-space:nowrap; }
+.bt .pk-fame { background:#eee8fb; } .bt .pk-fame:hover, .bt .pk-fame:active { background:#e2d9f7; }
+.pk-bigs, .pk-small { display:flex; align-items:center; gap:10px; }
+.pk .bt-tools .bt-big { width:104px; }
+
+/* spelled out, because the shorthand with `inherit` in build.css does not survive the minifier */
+.pk .bt-price { font-weight:800; font-size:13px; line-height:1; font-style:normal; } .bt.pk kbd { font-family:inherit; font-weight:800; font-size:12px; line-height:1; }
+
+/* ---- trays */
+.pk-tray { gap:10px; overflow-x:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:12px; }
+.bt .pk-tray .bt-roomcard { flex:none; width:164px; align-items:center; text-align:center; gap:5px; padding:6px 8px 10px; border-radius:22px; }
+.pk-tray .bt-roomcard .bt-photo { width:148px; height:112px; object-fit:contain; } .pk-tray .bt-roomcard b { font-size:16px; } .bt .pk-tray .bt-roomcard small { min-height:34px; text-align:center; font-weight:600; color:var(--soft); line-height:1.2; } .bt .pk-tray .bt-price { margin:0; }
+.pk-n { position:absolute; right:7px; top:7px; min-width:26px; height:26px; padding:0 6px; border-radius:13px; background:var(--navy); color:var(--white); font-weight:800; font-size:14px; line-height:26px; font-style:normal; }
+.pk-feel { display:flex; gap:9px; } .pk-feel > span { display:grid; justify-items:center; gap:3px; } .bt .pk-feel svg { width:24px; height:24px; }
+.pk-pips { display:flex; gap:3px; font-style:normal; } .pk-pips u { width:9px; height:9px; border-radius:50%; background:#cfd8e6; text-decoration:none; } .pk-pips u.on { background:var(--teal); }
+
+/* ---- paths */
+.pk-two { display:flex; gap:4px; padding:4px; border-radius:22px; background:#e4e9f2; } .bt .pk-two button { height:48px; box-shadow:none; background:none; transform:none; } .bt .pk-two button[aria-pressed="true"] { background:var(--yellow); box-shadow:none; }
+.bt-holding.pk-pathbar .bt-say { width:200px; }
+.bt-label.pk-cost { display:flex; align-items:center; gap:10px; padding:6px 14px; font-weight:800; white-space:nowrap; } .pk-cost b { font-size:20px; } .pk-cost b:not(:only-child)::after { content:""; display:inline-block; width:13px; height:13px; margin-left:5px; border-radius:4px; background:#E8C9A0; box-shadow:inset 0 0 0 2px #C98F5B; }
+.bt-bubble.warn { background:var(--yellow); color:var(--navy); }
+
+/* ---- cards at the side */
+.pk .bt-info { max-height:calc(100vh - 208px); scrollbar-width:thin; scrollbar-color:#b9c4d6 transparent; }
+.pk-top { display:flex; align-items:center; gap:10px; padding-right:50px; min-height:48px; } .pk-top h2 { padding:0; }
+.pk-who { display:flex; align-items:center; gap:10px; padding-right:44px; min-height:72px; } .pk-who > div:last-child { min-width:0; } .pk-who .bt-face { flex:none; width:70px; height:70px; } .pk-who h2 { padding:0; font-size:17px; overflow-wrap:anywhere; } .pk-who p { margin-top:3px; font-size:14px; color:var(--soft); }
+.pk-think { position:relative; padding:9px 13px; border-radius:18px; background:#e6f3fb; font-weight:700; } .pk-think::before { content:""; position:absolute; left:32px; top:-6px; width:14px; height:14px; border-radius:4px; background:inherit; rotate:45deg; }
+.pk-needs { grid-template-columns:1fr 1fr; gap:7px 12px !important; } .bt .pk-needs svg { width:25px; height:25px; } .pk-needs span { font-size:13px; }
+.pk-line { display:flex; align-items:center; gap:7px; } .pk-line span + svg { margin-left:auto; } .bt .pk-line svg { width:24px; height:24px; }
+.pk-about { font-size:14px; color:var(--soft); } .pk-center { text-align:center; margin-top:-3px; }
+.bt .pk-open { justify-content:flex-start; padding:5px 12px 5px 14px; text-align:left; background:#eef2f8; box-shadow:none; transform:none; } .bt .pk-open[aria-checked="true"] { background:#e6f5e3; } .bt .pk-open:hover { box-shadow:none; transform:none; } .pk-open span { flex:1; line-height:1.15; } .pk-open b, .pk-open small { display:block; }
+.pk-feels { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; } .pk-pipline { display:grid; justify-items:center; gap:3px; font-size:13px; } .bt .pk-pipline svg { width:28px; height:28px; } .pk-pipline u { width:11px; height:11px; } .pk-pipline.a u.on { background:#FFC23D; } .pk-pipline.b u.on { background:#FF9F45; } .pk-pipline.c u.on { background:#7CC96B; }
+.pk-fine { display:grid; grid-template-columns:auto auto 1fr; align-items:center; gap:8px; font-size:14px; } .bt .pk-fine svg { width:24px; height:24px; } .pk-fine .bt-meter { height:10px; margin:0; }
+.pk-price { display:flex; align-items:center; justify-content:space-between; gap:10px; } .pk-price b { font-size:25px; font-variant-numeric:tabular-nums; } .bt .pk-price button { width:60px; height:48px; } .bt .pk-price svg { width:22px; height:22px; }
+.pk-worth { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; } .pk-worth span { display:grid; justify-items:center; gap:2px; padding:5px 0; border-radius:14px; font-size:13px; color:var(--soft); } .bt .pk-worth svg { width:26px; height:26px; opacity:.38; } .pk-worth .on { background:#FFF1C9; color:var(--navy); font-weight:800; } .bt .pk-worth .on svg { opacity:1; }
+.pk-free { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:16px; background:#e6f5e3; }
+.pk-sum { gap:6px; } .pk-sum > div { padding:8px 2px; border-radius:16px; } .bt .pk-sum svg { width:24px; height:24px; } .pk-sum b { font-size:16px; } .bt .pk-sum small { font-size:12px; }
+.pk-cut { display:grid; gap:9px; padding:10px 12px 12px; border-radius:20px; background:#FFF1C9; } .pk-cut p { display:flex; gap:9px; align-items:center; font-size:14px; }
+
+/* ---- hints and the mark of the park */
+.pk-hints { padding:9px 10px 10px; display:grid; gap:3px; animation:bt-inl .2s ease-out; } .pk-hints > small { padding-left:6px; font-weight:800; }
+.bt .pk-hint { width:100%; justify-content:flex-start; text-align:left; padding:7px 10px; gap:10px; background:#FFF1C9; box-shadow:none; transform:none; font-size:14.500px; line-height:1.2; font-weight:700; } .bt .pk-hint:not([aria-disabled="true"]):hover { background:#FFE9AE; box-shadow:none; transform:none; }
+.pk-rating .bt-facts { margin:8px 0 12px; } .pk-rating h3 { font-size:15px; margin-bottom:6px; } .pk-rating .pk-hint + .pk-hint { margin-top:7px; } .bt-fin .bt-now small { font-size:14px; font-weight:700; }
+
+/* ---- start menu */
+.pk-level { display:flex; align-items:center; gap:18px; padding:14px 18px; border-radius:28px; background:var(--cream); } .pk-about { flex:1; min-width:0; } .pk-about h3 { font-size:22px; color:var(--navy); } .pk-about p { margin:4px 0 8px; font-size:15px; color:var(--navy); line-height:1.3; } .pk-level .bt-stars.mid { margin:0; }
+.pk-hero { display:flex; align-items:flex-end; flex:none; } .pk-hero .bt-photo { width:138px; height:138px; } .pk-hero .bt-photo + .bt-photo { margin-left:-34px; } .pk-hero .bt-photo:nth-child(2) { width:158px; height:158px; } .pk-hero .bt-wait { background:none; }
+
+@media (max-width:1100px) { .pk .bt-tools .bt-big { width:92px; font-size:13.500px; } .pk-bigs, .pk-small { gap:7px; } .bt .pk-tray .bt-roomcard { width:150px; } .pk-tray .bt-roomcard .bt-photo { width:134px; height:96px; } .pk-hero .bt-photo:last-child { display:none; } }
+@media (max-height:820px) { .pk .bt-info { gap:8px; padding:12px 14px 14px; } }
+@media (max-width:900px) { .pk .bt-tools .bt-big { width:80px; } .pk-tray { justify-content:flex-start; } .pk-hero { display:none; } }
+@media (max-width:800px) { .pk .bt-info { max-height:calc(100vh - 274px); } .pk .bt-tools { flex-wrap:wrap; justify-content:center; } .pk .bt-tools hr { display:none; } }
+@media (max-width:620px) { .pk .bt-tools { padding:9px; gap:8px; } .pk .bt-tools .bt-big { width:60px; height:58px; } .pk .bt-tools .bt-big span { display:block; font-size:10.500px; letter-spacing:-.02em; } .pk .bt-tools .bt-big { gap:0; } .pk .bt-tools .bt-big svg { width:28px; height:28px; } .pk-bigs { gap:4px; } .pk-small { gap:8px; } .bt .pk-small .bt-sq { height:46px; width:64px; min-height:44px; }
+  .bt .pk-tray .bt-roomcard { display:flex; width:142px; padding:6px 6px 9px; } .pk-tray .bt-roomcard .bt-photo { width:126px; height:88px; } .pk-tray .bt-roomcard b { align-self:center; } .bt .pk-tray .bt-roomcard .bt-price { justify-self:center; }
+  .bt-holding.pk-pathbar .bt-say { display:none; } .pk .pk-pathbar { justify-content:center; } .pk-pathbar .pk-two { flex:1 1 100%; justify-content:center; } .pk .bt-side { left:var(--gap); right:var(--gap); width:auto; top:auto; bottom:max(16px, env(safe-area-inset-bottom)); z-index:1; } .pk .bt-info { max-height:52vh; } .pk.picked .bt-dock { visibility:hidden; } .pk.picked .bt-toasts { visibility:visible; }
+  .pk-level { flex-wrap:wrap; padding:14px; } .pk-about { flex-basis:100%; } .bt-bubble { max-width:230px; } }

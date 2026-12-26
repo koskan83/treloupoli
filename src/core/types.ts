@@ -111,7 +111,11 @@ export type Command =
   | { type: 'research'; room: RoomType }
   | { type: 'repair'; roomId: number }
   | { type: 'answer'; accept: boolean }
-  | { type: 'setCalm'; on: boolean };
+  | { type: 'setCalm'; on: boolean }
+  /** buys land: the building grows by one strip on that side (see grown() in layout.ts). For good: undo does not bring the money back */
+  | { type: 'expand'; side: GrowSide };
+/** Away from the origin only, so nothing that stands already has to move. */
+export type GrowSide = 'e' | 's';
 
 export type Problem =
   | 'tooSmall' | 'outside' | 'overlapsRoom' | 'overlapsItem' | 'overlapsPerson' | 'doorBlocked' | 'doorInvalid'

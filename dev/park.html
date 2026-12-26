@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="el">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Δοκιμή πάρκου</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bde3fa; font: 600 13px "Segoe UI", system-ui, sans-serif; color: #34507a; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      #bar { position: fixed; left: 10px; bottom: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+      #bar button { border: 0; border-radius: 12px; padding: 8px 12px; background: #fbfbf7; color: inherit; font: inherit; cursor: pointer; box-shadow: 0 3px 0 #d5dbe8; }
+      #info { background: #fbfbf7cc; border-radius: 10px; padding: 6px 10px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="bar"></div>
+    <script type="module" src="./park.ts"></script>
+  </body>
+</html>

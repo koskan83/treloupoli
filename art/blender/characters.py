@@ -1,7 +1,7 @@
-"""Builds the hospital characters (the first six here, the rest in patients.py) from the CC0 KayKit Adventurers heads + skeleton.
+"""Builds the characters (the first six here, the other hospital ones in patients.py, the fun park in visitors.py) from the CC0 KayKit Adventurers heads + skeleton.
 
 blender -b --factory-startup --python art/blender/characters.py -- build [name ...]
-blender -b --factory-startup --python art/blender/characters.py -- shot lineup|sheet|close|head|turn|game|morphs [name ...]
+blender -b --factory-startup --python art/blender/characters.py -- shot lineup|park|sheet|close|head|turn|game|morphs [name ...]
 
 Blender space: Z up, front = -Y, character left = +X.
 All colour is vertex colour (no textures); ambient occlusion is baked into it.
@@ -744,14 +744,14 @@ def cull_hidden(H):
 
 def make_mats():
     M = {}
-    for n, r in (('vinyl', .62), ('gloss', .22), ('cycle', .62)):
+    for n, r in (('vinyl', .62), ('gloss', .22), ('cycle', .62), ('cloth', .62), ('skin', .62), ('hair', .62)):
         m = bpy.data.materials.new(n); m.use_nodes = True; nt = m.node_tree; b = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED')
         b.inputs['Roughness'].default_value = r; b.inputs['Metallic'].default_value = 0
         a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Color'; nt.links.new(a.outputs[0], b.inputs['Base Color']); M[n] = m
     return M
 
 def to_object(name, parts, rig, M):
-    mats = [m for m in ('vinyl', 'gloss', 'cycle') if any(p.mat == m for p in parts)]
+    mats = [m for m in ('vinyl', 'gloss', 'cycle', 'cloth', 'skin', 'hair') if any(p.mat == m for p in parts)]
     q = merge(parts); me = bpy.data.meshes.new(name); me.from_pydata(q.V.tolist(), [], q.F)
     ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT'); ca.data.foreach_set('color', np.c_[np.clip(q.C, 0, 1), np.ones(len(q.V))].ravel().astype('f')); me.color_attributes.active_color = ca
     for m in mats: me.materials.append(M[m])
@@ -834,6 +834,7 @@ def patch(path, name):
 
 # ------------------------------------------------------------------ shots (always from the exported GLBs)
 DEBUG_BACK = False
+WEAR = {}      # shots only: colours that crowd.ts would multiply cloth, skin and hair with
 def load(name, clip=None, frame=0, loc=(0, 0, 0), yaw=0, morph=None):
     b4 = set(bpy.data.objects); ba = set(bpy.data.actions); s = bpy.context.scene; s.render.fps = 30
     bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, name + '.glb')); new = set(bpy.data.objects) - b4
@@ -853,7 +854,7 @@ def load(name, clip=None, frame=0, loc=(0, 0, 0), yaw=0, morph=None):
         if o.type == 'MESH' and o.data.shape_keys and morph:
             for k in morph.split('+'): o.data.shape_keys.key_blocks[k].value = 1
     for m in {m for o in new if o.type == 'MESH' for m in o.data.materials if m}:
-        nt = m.node_tree; b = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED'); i = b.inputs['Base Color']; f = CYCLE_DEFAULT if m.name.startswith('cycle') else np.ones(3)
+        nt = m.node_tree; b = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED'); i = b.inputs['Base Color']; f = CYCLE_DEFAULT if m.name.startswith('cycle') else WEAR.get(m.name.split('.')[0], np.ones(3))
         a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = next(o for o in new if o.type == 'MESH' and o.data.color_attributes).data.color_attributes[0].name
         x = nt.nodes.new('ShaderNodeVectorMath'); x.operation = 'MULTIPLY'; x.inputs[1].default_value = f; nt.links.new(a.outputs[0], x.inputs[0])
         for l in list(i.links): nt.links.remove(l)
@@ -889,6 +890,13 @@ def shot(kind, names):
         k = (n + 1) // 2
         for i, c in enumerate(names): load(c, 'Idle', 8, ((i % k - (k - 1) / 2 + (.5 if i >= k and n % 2 else 0)) * 2.0, 0, 0 if i >= k else 3.3), 0)
         stage((230 * k, 780), 2.0 * k + .3, (0, 0, 3.0), 0, floor=False, samples=40); o = os.path.join(ROOT, 'art/shots/characters_all.png')
+    elif kind == 'park':
+        wear = dict(visitor_boy=('mint', 'coral', 'A85A3C'), visitor_girl=('pink', 'yellow', '352D3F'), visitor_dad=('sky', 'blue', 'E2803C'))
+        for i, c in enumerate(names):
+            WEAR.clear(); w = wear.get(c)
+            if w: WEAR.update(cloth=P[w[1]] / P[w[0]], hair=lin(w[2]) / P['hair_blond'], skin=lin('B67C50') / P['skin'] if c == 'visitor_girl' else np.ones(3))
+            load(c, 'Idle', 8, ((i - (n - 1) / 2) * 1.9, 0, 0), 0)
+        stage((300 * n, 560), 1.9 * n + .2, (0, 0, 1.25), 4, floor=False, samples=40); o = os.path.join(ROOT, 'art/shots/visitors.png')
     elif kind == 'close':
         for i, c in enumerate(names): load(c, 'Idle', 8, ((i - (n - 1) / 2) * 1.9, 0, 0), 22)
         stage((520 * n, 760), 1.95 * n if n > 1 else 2.8, (0, 0, 1.17), 10)
@@ -917,7 +925,7 @@ def shot(kind, names):
 
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
-    from patients import MORE; CHAR.update(MORE)
+    from patients import MORE; from visitors import PARK; CHAR.update(MORE); CHAR.update(PARK)
     A = sys.argv[sys.argv.index('--') + 1:]
     if A[-1] == 'backfaces': DEBUG_BACK = True; A.pop()
     if A[0] == 'build':

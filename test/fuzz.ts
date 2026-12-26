@@ -39,6 +39,7 @@ export const wild = (seed: number) => test(`builders gone wild, seed ${seed}`, (
     else if (pick < 93) { if (s.redo()) count.redo = (count.redo ?? 0) + 1; }
     else if (pick < 95) { const n = s.state.people.filter((p) => p.kind === 'staff'); if (n.length > 4) plan = { type: 'fire', id: n[r(n.length)].id }; }
     else if (pick < 97) plan = { type: 'hire', role: ROLES[r(4)] };
+    else if (pick === 97 && r(3) === 0) plan = { type: 'expand', side: r(2) ? 'e' : 's' };
     for (const c of [plan, r(3) ? null : order(s, r)]) if (c) {
       const said = s.check(c), did = s.do(c);
       assert.deepEqual(did, said, 'check and do disagree');

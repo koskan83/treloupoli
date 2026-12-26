@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { HIRE, ITEMS, ROOMS, footprint, resale, roomPrice } from '../core/catalog';
-import { TILE, type Check, type Command, type Door, type GameState, type Item, type ItemType, type NewItem, type Person, type Rect, type Room, type RoomType, type Rot, type SimApi, type SimEvent, type StaffRole } from '../core/types';
+import { TILE, type Check, type Command, type Door, type GameState, type GrowSide, type Item, type ItemType, type NewItem, type Person, type Rect, type Room, type RoomType, type Rot, type SimApi, type SimEvent, type StaffRole } from '../core/types';
 import { P } from '../palette';
 import { HANDLES, buildBlueprint, makePad } from './blueprint';
 import { buildCarry } from './carry';
@@ -21,7 +21,10 @@ import { calmWanted, keepCalm, keepStars, levelOpen } from './progress';
 import { buildLedger, confetti, goalsPanel, lostCard, menuCard, nextLevel, wonCard, type Card, type Html, type NewGame } from './screens';
 import { STAFF, euro, personName, reason, tiles } from './texts';
 import { buildToasts, type Toast } from './toasts';
-import { roomHint, roomTray, staffTray } from './trays';
+import { levelOf } from '../core/levels';
+import type { Page } from './home';
+import { landTray, roomHint, roomTray, staffTray } from './trays';
+import { grown } from '../core/index';
 import './build.css';
 import './panels.css';
 
@@ -54,6 +57,8 @@ export interface BuildCtx {
   newGame?(kind: NewGame): void;
   /** optional: open with the start menu. The hospital behind it is only a backdrop: it cannot be continued and keeps running. */
   startMenu?: boolean;
+  /** a saved game was opened: show the menu in front of it, paused */
+  openMenu?: boolean;
   /** optional: where the menus go (default document.body) */
   root?: HTMLElement;
   /** optional: start values shown on the buttons */
@@ -82,7 +87,7 @@ type Drag = { id: number; sx: number; sy: number; moved: boolean } & (
   /** somebody of the staff in the hand; `dead` = let go with Esc while still pressing */
   | { k: 'staff'; pid: number; x: number; y: number; dead: boolean });
 type Selection = { k: 'person' | 'item' | 'room'; id: number } | { k: 'planItem'; item: NewItem } | null;
-type Tray = 'rooms' | 'items' | 'staff' | null;
+type Tray = 'rooms' | 'items' | 'staff' | 'land' | null;
 
 const OK: Check = { ok: true };
 const SLOP = 6;
@@ -112,6 +117,10 @@ export function buildTools(ctx: BuildCtx): Tools {
   ctx.scene.add(bp.group);
   const foot = makePad(0.045, 0, 2), mark = makePad(0.04, 0, 2);
   bp.group.add(foot.mesh, mark.mesh);
+  /** strips of land for sale, on the grass beside the building */
+  const plots = (['e', 's'] as const).map((side) => ({ side, pad: makePad(0.05, 2, 2) }));
+  for (const p of plots) bp.group.add(p.pad.mesh);
+  let overPlot: GrowSide | null = null;
   const planGroup = new THREE.Group(), ghostGroup = new THREE.Group();
   bp.group.add(planGroup, ghostGroup);
 
@@ -119,7 +128,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   const st = (): GameState => sim.state;
   let plan: Plan | null = null, editRoom: number | null = null, demolish = false, hold: Hold | null = null;
   let tray: Tray = null, sel: Selection = null, ask: { text: string; yes: string; act: () => void } | null = null;
-  let card: Card | null = ctx.startMenu ? 'start' : st().level?.result === 'lost' ? 'lost' : null, paper = '';
+  let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = 'home';
   let goalsFolded = matchMedia('(max-width:620px)').matches, firstFolded = goalsFolded, money = false, firstOver = false, sentSpeed: Speed = ctx.speed ?? 1;
   const ledger = buildLedger(st().money);
   let speed: Speed = ctx.speed ?? 1, lastSpeed: Speed = speed || 1, evening = !!ctx.evening, following: number | null = null;
@@ -151,7 +160,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     firstOver = true;
     if (!list.length) return;
     try { localStorage.setItem(FIRST_KEY, String(st().seed)); } catch { /* blocked */ }
-    toast(st().level!.id === 1 ? 'Μπράβο! Όλα είναι έτοιμα για τους ασθενείς' : 'Μπράβο! Τα έμαθες όλα τα καινούρια', I.happy, 'good');
+    toast(levelOf(st())?.lesson || st().level!.id === 1 ? 'Μπράβο! Όλα είναι έτοιμα για τους ασθενείς' : 'Μπράβο! Τα έμαθες όλα τα καινούρια', I.happy, 'good');
   };
 
   // ---------------------------------------------------------------- page
@@ -281,7 +290,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       bar = `<div class="bt-panel bt-wizard">${pic(`room:${r.type}`, 'bt-mini')}<div class="bt-say"><b>${d.name}</b><p>Πάτα ένα έπιπλο του δωματίου για να το αλλάξεις</p></div>${undoButtons()}${btn('cancel', `${I.ok}<span>Τέλος</span>`, { cls: 'bt-wide bt-go', tip: 'Τέλος', key: 'Esc' })}</div>`;
     } else {
       const big = (t: Exclude<Tray, null>, name: string, key: string): string => btn(`tray:${t}`, `${I[t]}<span>${name}</span>`, { cls: 'bt-big', on: tray === t, tip: name, key });
-      bar = `<nav class="bt-panel bt-tools" aria-label="Εργαλεία">${big('rooms', 'Δωμάτια', 'B')}${big('items', 'Αντικείμενα', 'N')}${big('staff', 'Προσωπικό', 'P')}<hr>${undoButtons()}${btn('demolish', I.demolish, { tip: 'Γκρέμισμα', key: 'X', on: demolish, cls: 'bt-sq' })}</nav>`;
+      bar = `<nav class="bt-panel bt-tools" aria-label="Εργαλεία">${big('rooms', 'Δωμάτια', 'B')}${big('items', 'Αντικείμενα', 'N')}${big('staff', 'Προσωπικό', 'P')}${big('land', 'Χώρος', 'G')}<hr>${undoButtons()}${btn('demolish', I.demolish, { tip: 'Γκρέμισμα', key: 'X', on: demolish, cls: 'bt-sq' })}</nav>`;
       if (demolish) cards = `<div class="bt-panel bt-hint">${I.demolish}<p>Πάτα ό,τι θέλεις να φύγει</p>${btn('cancel', `${I.ok}<span>Τέλος</span>`, { cls: 'bt-wide', tip: 'Τέλος', key: 'Esc' })}</div>`;
       else if (tray === 'rooms') {
         cards = roomTray(html, st());
@@ -293,6 +302,8 @@ export function buildTools(ctx: BuildCtx): Tools {
           ${inRooms ? `<section><h2>Μόνο για δωμάτια</h2><div>${list.filter((t) => ITEMS[t].where === 'room' && !need.has(t)).map((t) => itemCard(t)).join('')}</div></section>` : ''}</div></div>`;
       } else if (tray === 'staff') {
         cards = staffTray(html, st(), placesOf);
+      } else if (tray === 'land') {
+        cards = landTray(html, st(), (side) => sim.cost({ type: 'expand', side }));
       }
     }
     const kind = hold ? `hold ${hold.type}` : plan ? `plan ${plan.step}` : editRoom !== null ? 'edit' : 'tools';
@@ -323,15 +334,16 @@ export function buildTools(ctx: BuildCtx): Tools {
     put(E.side, h, sel ? (sel.k === 'planItem' ? `plan ${sel.item.type}` : `${sending ? 'send' : sel.k} ${sel.id}`) : '');
   };
 
+  const lost = (): boolean => st().level?.result === 'lost';
   const cardOff = (): boolean => card === null || !!ask;
   const drawCard = (): void => {
-    const was = E.card.dataset.k ?? '', now = card ?? '';
-    E.card.hidden = !card; E.card.dataset.k = now;
+    const was = E.card.dataset.k ?? '', now = card ?? '', seen = E.card.dataset.v ?? '', view = card === 'start' || card === 'menu' ? `${card} ${page}` : now;
+    E.card.hidden = !card; E.card.dataset.k = now; E.card.dataset.v = view;
     if (card && card !== was) from = from ?? document.activeElement as HTMLElement | null;
-    put(E.card, card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { canGoOn: card === 'menu', pick, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', now);
+    put(E.card, card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { page, resume: card === 'menu' && !lost() ? st() : null, pick, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', view);
     for (const e of [E.head, E.top, E.hap, E.left, E.side, E.dock]) e.inert = !!(card || ask);
     E.card.inert = !!ask;
-    if (card && card !== was) { E.card.scrollTop = 0; if (!ask) (E.card.querySelector<HTMLElement>('.bt-go') ?? E.card.querySelector<HTMLElement>('button'))?.focus({ focusVisible: false, preventScroll: true } as FocusOptions); }
+    if (card && view !== seen) { E.card.scrollTop = 0; if (!ask) (E.card.querySelector<HTMLElement>('.bt-go') ?? E.card.querySelector<HTMLElement>('button'))?.focus({ focusVisible: false, preventScroll: true } as FocusOptions); }
     if (!card && was && from) { if (from.isConnected) from.focus({ focusVisible: false } as FocusOptions); from = null; }
     const v: Speed = card && card !== 'start' ? 0 : speed;
     if (v !== sentSpeed) ctx.setSpeed((sentSpeed = v));
@@ -699,6 +711,23 @@ export function buildTools(ctx: BuildCtx): Tools {
   };
   const setSpeed = (v: Speed): void => { speed = v; if (v) lastSpeed = v; dirty = true; };
 
+  const askGrow = (side: GrowSide): void => {
+    const c = sim.check({ type: 'expand', side }), price = sim.cost({ type: 'expand', side });
+    if (!c.ok) { oops(c); return; }
+    overPlot = side;
+    ask = { text: `Να μεγαλώσουμε το νοσοκομείο ${side === 'e' ? 'στο πλάι' : 'μπροστά'};${purse() === null ? '' : ` Κοστίζει ${euro(price).replace(' ', '\u00a0')} και ο χώρος μένει για πάντα.`}`, yes: 'Ναι, μεγάλωσέ το', act: () => {
+      const r = sim.do({ type: 'expand', side });
+      if (r.ok) { tray = null; toast('Το νοσοκομείο μεγάλωσε! Χωράνε κι άλλα δωμάτια', I.happy, 'good'); } else oops(r);
+      dirty = true;
+    } };
+    dirty = true;
+  };
+  /** the strip for sale on a side, while the land tray is open */
+  const plotRect = (side: GrowSide): Rect | null => {
+    const b = st().map.building, to = tray === 'land' && !hold && !plan ? grown(st().map, side)?.building : undefined;
+    return !to ? null : side === 'e' ? { x: b.x + b.w, z: b.z, w: to.w - b.w, d: b.d } : { x: b.x, z: b.z + b.d, w: b.w, d: to.d - b.d };
+  };
+  const plotAt = (x: number, y: number): GrowSide | null => { const g = tray === 'land' ? ctx.groundAt(x, y) : null; return (g && plots.find((p) => { const r = plotRect(p.side); return r && inRect(r, g.x, g.z); })?.side) ?? null; };
   const askNew = (go: () => void): void => { ask = { text: 'Να ξεκινήσουμε καινούριο παιχνίδι; Το τωρινό νοσοκομείο θα σβηστεί.', yes: 'Ναι, νέο παιχνίδι', act: go }; };
   /** takes the camera to somebody and opens the card */
   const show = (p: Person): void => { ctx.focus(p.x, p.z); if (plan || hold || editRoom !== null) return; demolish = false; tray = null; select({ k: 'person', id: p.id }); };
@@ -711,7 +740,8 @@ export function buildTools(ctx: BuildCtx): Tools {
     const [name, arg] = a.split(':');
     dirty = true;
     switch (name) {
-      case 'tray': { const same = tray === arg; if (demolish) demolish = false; select(null); tray = same ? null : (arg as Tray); break; }
+      case 'tray': { const same = tray === arg; if (demolish) demolish = false; select(null); tray = same ? null : (arg as Tray); if (tray === 'land') { const b = st().map.building; ctx.focus(b.x + b.w * 0.7, b.z + b.d * 0.75); } break; }
+      case 'grow': askGrow(arg as GrowSide); break;
       case 'room': { const l = lockOf(st(), arg as RoomType); if (l) { act(`locked:${arg}`); break; } if (plan?.items.length) break; card = null; startPlan(arg as RoomType); break; }
       case 'locked': { const l = lockOf(st(), arg as RoomType); if (l?.by === 'research') card = 'lab'; else if (l) toast(`${ROOMS[arg as RoomType].name}: θα το βρεις ${l.level ? `στην πίστα ${l.level}` : 'αργότερα'}`, I.lock); break; }
       case 'take': if (hold?.type === arg) dropHold(); else { tray = null; take(arg as ItemType, { k: 'new' }); } break;
@@ -732,8 +762,9 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'evening': evening = !evening; ctx.setEvening(evening); break;
       case 'yes': { const f = ask?.act; ask = null; f?.(); break; }
       case 'no': ask = null; break;
-      case 'menu': if (ctx.newGame) { reset(); card = 'menu'; } break;
-      case 'resume': card = null; break;
+      case 'menu': if (ctx.newGame) { reset(); card = 'menu'; page = 'home'; } break;
+      case 'resume': card = lost() ? 'lost' : null; break;
+      case 'page': page = arg as Page; break;
       case 'pick': pick = Number(arg); break;
       case 'next': ctx.newGame?.(arg as NewGame); break;
       case 'calm': { const on = !(ctx.startMenu ? calmWanted() : st().calm); keepCalm(on); if (!ctx.startMenu) sim.do({ type: 'setCalm', on }); break; }
@@ -766,7 +797,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'new': { const n = /^level(\d+)$/.exec(arg); if (n && !levelOpen(Number(n[1]))) break; const go = (): void => ctx.newGame?.(arg as NewGame); if (card === 'start' || st().level?.result === 'lost') go(); else askNew(go); break; }
       case 'again': askNew(() => ctx.newGame?.(again())); break;
       case 'retry': ctx.newGame?.(again()); break;
-      case 'soon': break;
+      case 'park': location.href = 'park.html'; break;
       case 'goals': goalsFolded = !goalsFolded; break;
       case 'purse': money = !money; break;
       case 'first': { const v = firstSteps(st())[Number(arg)]; if (!v || v.ok) break; reset(); act(v.act); break; }
@@ -799,7 +830,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   /** cards that can simply be put away */
   const foldable = (): boolean => card === 'menu' || card === 'lab' || card === 'book';
   ui.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) { if (e.target === E.ask) { ask = null; dirty = true; } else if (e.target === E.card && foldable()) { card = null; dirty = true; } return; }
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) { if (e.target === E.ask) { ask = null; dirty = true; } else if (e.target === E.card && foldable()) act('resume'); if (dirty) draw(); return; }
     if ((e as PointerEvent).pointerType) touch = (e as PointerEvent).pointerType !== 'mouse';
     if (e.detail > 1 && E.bar.contains(b) && performance.now() - barAt < 600) return; // a double click must not hit the button that just appeared there
     if (e.detail > 0) b.blur(); // so Space keeps meaning pause after a mouse click
@@ -946,7 +977,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (e.code === 'Escape' && line.busy) { line.cancel(); return; }
     if (e.code === 'Escape' && drag?.k === 'staff' && drag.moved) { drag.dead = true; carry.hideChip(); return; }
     if (ask || card) {
-      if (e.code === 'Escape') { if (ask) act('no'); else if (foldable()) act('resume'); draw(); }
+      if (e.code === 'Escape') { if (ask) act('no'); else if ((card === 'start' || card === 'menu') && page !== 'home') act('page:home'); else if (foldable()) act('resume'); draw(); }
       if (e.code === 'Tab') { e.preventDefault(); const b = [...(ask ? E.ask : E.card).querySelectorAll<HTMLElement>('button, ul[tabindex]')], n = b.length, i = b.indexOf(document.activeElement as HTMLElement); b[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n]?.focus(); }
       return;
     }
@@ -964,6 +995,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'KeyB': if (free) act('tray:rooms'); break;
       case 'KeyN': if (free) act('tray:items'); break;
       case 'KeyP': if (free) act('tray:staff'); break;
+      case 'KeyG': if (free) act('tray:land'); break;
       case 'KeyX': if (free) act('demolish'); break;
       case 'KeyM': act('menu'); break;
       case 'KeyH': act('book'); break;
@@ -1013,6 +1045,8 @@ export function buildTools(ctx: BuildCtx): Tools {
       if (p && r) { const c = canGo(p, r); if (c.ok) sendTo(p.id, r.id); else toast(whyNot(p, r, c), I.x, 'bad'); } else sending = false;
       dirty = true; return true;
     }
+    const plot = plotAt(x, y);
+    if (plot) { askGrow(plot); return true; }
     const s = hit(x, y, true), had = !!(sel || tray);
     tray = null; select(s);
     return !!s || had;
@@ -1044,7 +1078,9 @@ export function buildTools(ctx: BuildCtx): Tools {
     else {
       over = editRoom !== null || sending ? null : hit(ptr.x, ptr.y, !demolish);
       if (editRoom !== null) { const id = ctx.pickItem(ptr.x, ptr.y); if (id !== null && itemOf(id)?.roomId === editRoom) over = { k: 'item', id }; }
-      cur = over ? 'pointer' : '';
+      overPlot = plotAt(ptr.x, ptr.y);
+      if (overPlot) over = null;
+      cur = over || overPlot ? 'pointer' : '';
     }
     canvas.style.cursor = cur;
   };
@@ -1052,6 +1088,11 @@ export function buildTools(ctx: BuildCtx): Tools {
   /** coloured frame on the floor under what is selected or about to be demolished */
   const showMark = (): void => {
     const s = demolish ? over : (sel ?? (editRoom !== null ? over : null));
+    for (const p of plots) {
+      const land = plotRect(p.side);
+      p.pad.mesh.visible = !!land;
+      if (land) { p.pad.set(land.x + 0.3, land.z + 0.3, land.w - 0.6, land.d - 0.6); p.pad.color(overPlot === p.side ? P.orange : P.yellow, overPlot === p.side ? 0.6 : 0.35); }
+    }
     let r: Rect | null = null, room = false;
     if (s?.k === 'item' || s?.k === 'planItem') { const i: NewItem | undefined = s.k === 'planItem' ? s.item : itemOf(s.id); if (i) { const [w, d] = footprint(i.type, i.rot); r = { x: i.x, z: i.z, w, d }; } }
     else if (s?.k === 'room') { r = roomOf(s.id)?.rect ?? null; room = true; }

@@ -1,6 +1,6 @@
 /**
  * The game: joins simulation, world, crowd and building tools.
- * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level1..6|free|demo  ?crowd=200 (speed test)
+ * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level<id>|free|demo (ids in core/levels.ts)  ?crowd=200 (speed test)
  */
 import * as THREE from 'three/webgpu';
 import './ui.css';
@@ -21,6 +21,8 @@ import { calmWanted } from './build/progress';
 const q = new URLSearchParams(location.search);
 const SAVE = 'themehospital.save.v1';
 const STEP = 1 / TICKS_PER_SECOND;
+/** set just before a new game reloads the page, so that it does not land in the menu again */
+const FRESH = 'themehospital.go';
 const wanted = (['high', 'medium', 'low'] as const).find((v) => v === q.get('q')) ?? null;
 const crowdTest = Math.min(Number(q.get('crowd')) || 0, 400);
 
@@ -38,14 +40,16 @@ function makeGame(kind: NewGame): SimApi {
   if (calmWanted()) sim.do({ type: 'setCalm', on: true });
   return sim;
 }
-/** `backdrop`: nothing to go on with, so the start menu opens in front of a ready-made hospital. */
-function openGame(): { sim: SimApi; backdrop: boolean } {
+/** The menu comes first: in front of the saved game (`menu`), or of a ready-made hospital when there is nothing to go on with (`backdrop`). */
+function openGame(): { sim: SimApi; backdrop: boolean; menu?: boolean } {
+  let chosen = false;
+  try { chosen = sessionStorage.getItem(FRESH) !== null; sessionStorage.removeItem(FRESH); } catch { /* blocked */ }
   const asked = q.get('new') ?? '', kind = asked === 'free' || asked === 'demo' || levelIn(asked) ? (asked as NewGame) : null;
   if (kind && !crowdTest) return { sim: makeGame(kind), backdrop: false };
   if (!q.has('fresh') && !crowdTest) {
     try {
       const old = localStorage.getItem(SAVE);
-      if (old) return { sim: loadSim(old), backdrop: false };
+      if (old) return { sim: loadSim(old), backdrop: false, menu: !chosen };
     } catch (e) {
       console.warn('[save] το παλιό παιχνίδι δεν άνοιξε', e);
       // keep the unreadable game aside instead of overwriting it
@@ -77,7 +81,7 @@ function loadingScreen(): () => void {
 async function start(): Promise<void> {
   const loaded = loadingScreen();
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const { sim, backdrop } = openGame(), { state } = sim, B = state.map.building;
+  const { sim, backdrop, menu } = openGame(), { state } = sim, B = state.map.building;
 
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, powerPreference: 'high-performance', forceWebGL: q.has('webgl') });
   await renderer.init();
@@ -97,7 +101,7 @@ async function start(): Promise<void> {
   await world.ready;
   const bubbles = buildBubbles(crowd);
   scene.add(crowd.group, bubbles.group);
-  rig.goTo({ target: [B.x + B.w / 2, 0, B.z + B.d / 2], width: (B.w + B.d) * 0.86, height: (B.w + B.d) * 0.5, yaw: 42, pitch: 35 }, true);
+  rig.goTo({ target: [B.x + B.w / 2, 0, B.z + B.d / 2], width: (B.w + B.d) * 0.86 + 4, height: (B.w + B.d) * 0.5 + 5, yaw: 42, pitch: 35 }, true);
 
   // ---- picking
   const caster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -140,10 +144,10 @@ async function start(): Promise<void> {
     newGame: (kind) => {
       const to = new URLSearchParams(q);
       for (const k of ['fresh', 'new', 'crowd']) to.delete(k);
-      try { localStorage.setItem(SAVE, makeGame(kind).save()); } catch (e) { console.warn('[save]', e); to.set('new', kind); } // no storage: the address carries the choice
+      try { localStorage.setItem(SAVE, makeGame(kind).save()); sessionStorage.setItem(FRESH, '1'); } catch (e) { console.warn('[save]', e); to.set('new', kind); } // no storage: the address carries the choice
       leaving = true; location.replace(location.pathname + (to.size ? `?${to}` : ''));
     },
-    startMenu: backdrop,
+    startMenu: backdrop, openMenu: menu,
     evening: q.has('evening'),
   });
   let leaving = false;

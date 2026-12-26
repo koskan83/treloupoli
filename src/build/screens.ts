@@ -1,8 +1,9 @@
 /** Start menu, win and lose cards, goals and the money card: words and HTML only. State and clicks live in index.ts. */
 import { ROOMS } from '../core/catalog';
-import { LEVELS, levelOf, progress, type Goal } from '../core/levels';
+import { LEVELS, levelNo, levelOf, progress, type Goal } from '../core/levels';
 import { TICKS_PER_SECOND, type GameState, type StaffRole } from '../core/types';
 import { newIn } from './facts';
+import { choice, homePage, innerPage, levelPath, type Page } from './home';
 import { I, LOGO, WHEEL, stars } from './icons';
 import type { ThumbKey } from './models';
 import { levelOpen, starsOf } from './progress';
@@ -23,20 +24,31 @@ export interface Html {
 /** The level the menu points at when nobody has chosen: the first one not won yet. */
 export const nextLevel = (): number => (LEVELS.find((l) => !starsOf(l.id) && levelOpen(l.id)) ?? LEVELS[0]).id;
 export const calmSwitch = ({ btn }: Html, on: boolean): string => btn('calm', `${I.calm}<span><b>Χωρίς άγχος</b><small>Τίποτα δεν χαλάει και κανείς δεν φεύγει θυμωμένος</small></span><i class="bt-switch"></i>`, { cls: 'bt-calm', label: 'Χωρίς άγχος. Τίποτα δεν χαλάει και κανείς δεν φεύγει θυμωμένος', x: ` role="switch" aria-checked="${on}"` });
-export function menuCard(h: Html, o: { canGoOn: boolean; pick: number; calm: boolean }): string {
+/** what a level shows on the path when no new illness says it better */
+const FACE: Record<number, ThumbKey> = { 11: 'item:reception_desk', 12: 'room:gp', 14: 'room:pharmacy', 16: 'item:bench', 15: 'item:plant_big', 1: 'look:doctor', 6: 'look:patient_cloud', 7: 'look:patient_magnet', 8: 'look:patient_ice' };
+/** `resume` = the game waiting to be played on, null when there is none */
+export function menuCard(h: Html, o: { page: Page; resume: GameState | null; pick: number; calm: boolean }): string {
   const { btn, pic } = h;
+  if (o.page === 'home') {
+    const l = o.resume && levelOf(o.resume), got = LEVELS.reduce((n, v) => n + starsOf(v.id), 0);
+    return homePage(btn, { logo: LOGO, title: 'Νοσοκομείο Χαχανητό', resume: !o.resume ? null : l ? `Πίστα ${levelNo(l.id)}: ${l.name}` : 'Το νοσοκομείο σου', calm: calmSwitch(h, o.calm), rows: [
+      { act: 'page:new', art: pic('item:reception_desk'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ξεκίνα ένα καινούριο νοσοκομείο' },
+      { act: 'page:levels', art: pic('look:patient_balloon'), tint: 'a', name: 'Πίστες', about: `Έχεις ${got} από ${LEVELS.length * 3} αστέρια` },
+      { act: 'park', art: WHEEL, tint: 'd', name: 'Λούνα παρκ', about: 'Ρόδα, καρουζέλ και ποπ κορν!' },
+    ] });
+  }
+  if (o.page === 'new') return innerPage(btn, 'Νέο παιχνίδι', `<div class="bt-rows">${[
+    { act: `new:level${LEVELS[0].id}`, art: pic('look:patient_balloon'), tint: 'a' as const, name: 'Από την αρχή', about: `Πίστα 1: ${LEVELS[0].name}. Μαθαίνεις βήμα βήμα` },
+    { act: 'new:free', art: pic('item:reception_desk'), tint: 'b' as const, name: 'Ελεύθερο παιχνίδι', about: 'Χωρίς στόχους. Χτίσε ό,τι θέλεις!' },
+    { act: 'new:demo', art: pic('room:gp'), tint: 'c' as const, name: 'Έτοιμο νοσοκομείο', about: 'Χτισμένο και γεμάτο κόσμο' },
+  ].map((r) => choice(btn, r)).join('')}</div>${calmSwitch(h, o.calm)}`, 'bt-home');
   const node = (l: (typeof LEVELS)[number]): string => {
-    const open = levelOpen(l.id), n = starsOf(l.id), look = newIn(l).illnesses[0] ?? l.illnesses[0];
-    return `<li class="${n ? 'won' : ''}">${btn(`pick:${l.id}`, `<span class="bt-stop">${pic(`look:${look}`, 'bt-photo')}${open ? '' : `<i>${I.lock}</i>`}<em>${l.id}</em></span><b>${l.name}</b>${stars(n)}`, { cls: 'bt-level', on: l.id === o.pick, off: !open, label: `Πίστα ${l.id}: ${l.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${l.id - 1}`}` })}</li>`;
+    const open = levelOpen(l.id), n = starsOf(l.id), look = FACE[l.id] ?? (`look:${newIn(l).illnesses[0] ?? l.illnesses[0]}` as ThumbKey);
+    return `<li class="${n ? 'won' : ''}">${btn(`pick:${l.id}`, `<span class="bt-stop">${pic(look, 'bt-photo')}${open ? '' : `<i>${I.lock}</i>`}<em>${levelNo(l.id)}</em></span><b>${l.name}</b>${stars(n)}`, { cls: 'bt-level', on: l.id === o.pick, off: !open, label: `Πίστα ${levelNo(l.id)}: ${l.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${levelNo(l.id) - 1}`}` })}</li>`;
   };
   const l = LEVELS.find((v) => v.id === o.pick) ?? LEVELS[0], fresh = newIn(l), rooms = [...fresh.rooms, ...fresh.research];
-  const other = (act: string, art: string, t: string, name: string, about: string, off = false): string =>
-    btn(act, `<span class="bt-art ${t}">${art}</span><span class="bt-words"><b>${name}</b><span>${about}</span></span>${off ? '<em class="bt-soon">Σύντομα</em>' : ''}`, { cls: 'bt-choice', off, label: `${name}. ${about}${off ? '. Σύντομα' : ''}` });
-  return `<div class="bt-panel bt-menu" role="dialog" aria-modal="true" aria-label="Μενού"><div class="bt-brand">${LOGO}<div><h2>Νοσοκομείο Χαχανητό</h2><p>Τι θα παίξουμε;</p></div>${o.canGoOn ? btn('resume', `${I.s1}<span>Συνέχεια</span>`, { cls: 'bt-wide bt-go bt-resume' }) : ''}</div>
-    <ol class="bt-path">${LEVELS.map(node).join('')}</ol>
-    <div class="bt-pick"><div class="bt-pickpics">${rooms.slice(0, 3).map((t) => pic(`room:${t}`, 'bt-photo')).join('')}</div><div><h3>Πίστα ${l.id}: ${l.name}</h3><p>${l.intro}</p>${l.id > 1 && rooms.length ? `<small>Καινούρια: ${rooms.map((t) => ROOMS[t].name).join(', ')}</small>` : ''}</div>${!levelOpen(l.id) ? `<p class="bt-shut">${I.lock}<span>Κέρδισε πρώτα την πίστα ${l.id - 1}</span></p>` : btn(`new:level${l.id}`, `${I.s1}<span>Παίξε</span>`, { cls: `bt-wide bt-play${o.canGoOn ? '' : ' bt-go'}`, label: `Παίξε την πίστα ${l.id}` })}</div>
-    <div class="bt-choices">${other('new:free', pic('item:reception_desk'), 'b', 'Ελεύθερο παιχνίδι', 'Χωρίς στόχους. Χτίσε ό,τι θέλεις!')}${other('new:demo', pic('room:gp'), 'c', 'Έτοιμο νοσοκομείο', 'Χτισμένο και γεμάτο κόσμο.')}${other('soon', WHEEL, 'd', 'Λούνα παρκ', 'Ρόδες και μαλλί της γριάς.', true)}</div>
-    ${calmSwitch(h, o.calm)}</div>`;
+  return innerPage(btn, 'Πίστες', `    ${levelPath(LEVELS.filter((v) => v.lesson).map(node), LEVELS.filter((v) => !v.lesson).map(node))}
+    <div class="bt-pick"><div class="bt-pickpics">${rooms.slice(0, 3).map((t) => pic(`room:${t}`, 'bt-photo')).join('')}</div><div><h3>Πίστα ${levelNo(l.id)}: ${l.name}</h3><p>${l.intro}</p><p class="bt-aim">${I.flag}<span>${aim(l.goal)}</span></p>${!l.lesson && rooms.length ? `<small>Καινούρια: ${rooms.map((t) => ROOMS[t].name).join(', ')}</small>` : ''}</div>${!levelOpen(l.id) ? `<p class="bt-shut">${I.lock}<span>Κέρδισε πρώτα την πίστα ${levelNo(l.id) - 1}</span></p>` : btn(`new:level${l.id}`, `${I.s1}<span>Παίξε</span>`, { cls: 'bt-wide bt-play bt-go', label: `Παίξε την πίστα ${levelNo(l.id)}` })}</div>`);
 }
 
 /** Paper bits for the win card. Made once per win, so that redrawing does not restart them. */
@@ -51,8 +63,8 @@ const summary = (s: GameState): string => {
   return `<div class="bt-sum">${box(I.heart, String(s.stats.cured), 'Έγιναν καλά')}${box(I.clock, t, 'Χρόνος', spoken)}${s.money === null ? '' : box(I.coin, euro(s.money), 'Χρήματα')}</div>`;
 };
 export function wonCard({ btn }: Html, s: GameState, paper: string): string {
-  const l = levelOf(s), n = Math.max(1, s.level?.stars ?? 1), next = l && LEVELS.find((v) => v.id === l.id + 1);
-  const why = l ? `<ul class="bt-why">${([[1, 'Πέτυχες όλους τους στόχους'], [2, `Σε ${l.stars[1]} λεπτά ή πιο γρήγορα`], [3, `Σε ${l.stars[0]} λεπτά ή πιο γρήγορα`]] as const).map(([k, t]) => `<li class="${n >= k ? 'ok' : ''}"><span aria-hidden="true">${(n >= k ? I.star : I.noStar).repeat(k)}</span>${t}${n >= k ? `<i class="bt-tick" role="img" aria-label="έγινε">${I.ok}</i>` : ''}</li>`).join('')}</ul>` : '';
+  const l = levelOf(s), n = Math.max(1, s.level?.stars ?? 1), next = l && LEVELS[levelNo(l.id)];
+  const why = l ? `<ul class="bt-why">${([[1, 'Πέτυχες τον στόχο'], [2, `Σε ${l.stars[1]} λεπτά ή πιο γρήγορα`], [3, `Σε ${l.stars[0]} λεπτά ή πιο γρήγορα`]] as const).map(([k, t]) => `<li class="${n >= k ? 'ok' : ''}"><span aria-hidden="true">${(n >= k ? I.star : I.noStar).repeat(k)}</span>${t}${n >= k ? `<i class="bt-tick" role="img" aria-label="έγινε">${I.ok}</i>` : ''}</li>`).join('')}</ul>` : '';
   return `${paper}<div class="bt-panel bt-end" role="dialog" aria-modal="true" aria-label="Τα κατάφερες!">${stars(n, 'big')}<h2>Τα κατάφερες!</h2>
   <p>Όλοι μιλάνε για το νοσοκομείο σου.</p>${summary(s)}${why}
   <div class="bt-row">${next ? btn(`next:level${next.id}`, `<span>Επόμενη πίστα</span>${I.next}`, { cls: 'bt-wide bt-go', label: `Επόμενη πίστα: ${next.name}` }) : ''}${btn('resume', `${I.s1}<span>Μείνε εδώ</span>`, { cls: `bt-wide${next ? '' : ' bt-go'}`, label: 'Συνέχισε να παίζεις εδώ' })}${btn('again', `${I.rotate}<span>Παίξε ξανά</span>`, { cls: 'bt-wide' })}</div></div>`;
@@ -63,18 +75,20 @@ export const lostCard = ({ btn }: Html, s: GameState): string => `<div class="bt
   <div class="bt-row">${btn('retry', `${I.rotate}<span>Δοκίμασε ξανά</span>`, { cls: 'bt-wide bt-go' })}${btn('menu', `${I.home}<span>Μενού</span>`, { cls: 'bt-wide' })}</div></div>`;
 
 // ---------------------------------------------------------------- goals
-const GOAL: Record<Goal['kind'], { icon: string; text(n: number): string; show(n: number): string }> = {
+const GOAL: Record<Exclude<Goal['kind'], 'build'>, { icon: string; text(n: number): string; show(n: number): string }> = {
   cured: { icon: I.heart, text: (n) => `Κάνε καλά ${n} ασθενείς`, show: String },
   money: { icon: I.coin, text: (n) => `Μάζεψε ${euro(n)}`, show: euro },
   reputation: { icon: I.star, text: (n) => `Φτάσε τη φήμη στο ${n}`, show: String },
   research: { icon: I.idea, text: (n) => (n === 1 ? 'Βρες και χτίσε το Συνεργείο Ρομπότ' : `Βρες και χτίσε ${n} καινούρια δωμάτια`), show: String },
 };
+/** the goal in words */
+const aim = (g: Goal): string => (g.kind === 'build' ? g.say : GOAL[g.kind].text(g.n));
 export function goalsPanel({ btn }: Html, s: GameState, folded: boolean): string {
   const l = levelOf(s); if (!l) return '';
   if (s.level!.result === 'won') return `<div class="bt-panel bt-goals"><p class="bt-won">${stars(Math.max(1, s.level!.stars ?? 1))}<span><b>${l.name}</b>Τα κατάφερες!</span></p></div>`;
-  const rows = l.goals.map((g) => { const now = progress(s, g); return { g, now, ok: now >= g.n }; }), done = rows.filter((r) => r.ok).length;
-  return `<div class="bt-panel bt-goals">${btn('goals', `${I.flag}<b>${l.name}</b><small>${done}/${rows.length}</small><i class="bt-fold">${I.next}</i>`, { cls: 'bt-foldhead', x: ` aria-expanded="${!folded}"`, label: `Στόχοι, ${l.name}: ${done} από ${rows.length}` })}
-    ${folded ? '' : `<ul>${rows.map(({ g, now, ok }) => { const G = GOAL[g.kind], pc = Math.round(Math.min(Math.max(now / g.n, 0), 1) * 100);
+  const rows = [l.goal].map((g) => { const now = progress(s, g); return { g, now, ok: now >= g.n }; }), done = rows.filter((r) => r.ok).length;
+  return `<div class="bt-panel bt-goals">${btn('goals', `${I.flag}<b>${l.name}</b><i class="bt-fold">${I.next}</i>`, { cls: 'bt-foldhead', x: ` aria-expanded="${!folded}"`, label: `Ο στόχος, ${l.name}${done ? ': έγινε' : ''}` })}
+    ${folded ? '' : `<ul>${rows.map(({ g, now, ok }) => { const G = g.kind === 'build' ? { icon: I.rooms, text: () => g.say, show: (n: number) => `${n} από ${g.n}` } : GOAL[g.kind], pc = Math.round(Math.min(Math.max(now / g.n, 0), 1) * 100);
       return `<li class="${ok ? 'ok' : ''}">${ok ? `<i class="bt-tick">${I.ok}</i>` : G.icon}<div><p><span>${G.text(g.n)}</span><small>${G.show(now)}</small></p><div class="bt-meter good" role="meter" aria-label="${G.text(g.n)}${ok ? ', έγινε' : ''}" aria-valuemin="0" aria-valuemax="${g.n}" aria-valuenow="${Math.min(now, g.n)}"><i style="width:${pc}%"></i></div></div></li>`; }).join('')}</ul>`}</div>`;
 }
 

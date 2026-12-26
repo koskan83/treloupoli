@@ -1,6 +1,6 @@
-import type { Check, Door, GameMap, Item, ItemType, NewItem, Problem, Rect, Room, RoomType, Rot } from './types.ts';
+import type { Check, Door, GameMap, GrowSide, Item, ItemType, NewItem, Problem, Rect, Room, RoomType, Rot } from './types.ts';
 import { TILE } from './types.ts';
-import { ITEMS, ROOMS, footprint } from './catalog.ts';
+import { GROW, ITEMS, ROOMS, footprint } from './catalog.ts';
 import { BODY, Grid, doorCells, inRect, itemRect, overlap } from './grid.ts';
 
 export type AnyItem = { type: ItemType; x: number; z: number; rot: Rot };
@@ -190,6 +190,13 @@ export function checkFlow(map: GameMap, g: Grid, reach: Uint8Array, rooms: reado
   }
   return OK;
 }
+/** The map after buying one more strip, or null when the building is as large as it gets. */
+export function grown(m: GameMap, side: GrowSide): GameMap | null {
+  const b = m.building, e = side === 'e', n = Math.min(GROW.step, e ? GROW.maxW - b.w : GROW.maxD - b.d);
+  if (n < TILE) return null;
+  return { w: m.w + (e ? n : 0), d: m.d + (e ? 0 : n), building: { ...b, w: b.w + (e ? n : 0), d: b.d + (e ? 0 : n) }, entrance: { ...m.entrance } };
+}
+export const growPrice = (m: GameMap, to: GameMap): number => (to.building.w * to.building.d - m.building.w * m.building.d) * GROW.price;
 export function checkMap(m: GameMap): string | null {
   if (!m || !int(m.w) || !int(m.d) || m.w > 256 || m.d > 256 || !m.building) return 'map size';
   const b = m.building;

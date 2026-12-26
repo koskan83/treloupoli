@@ -1,13 +1,18 @@
 /** Thought bubbles over people's heads and the confetti for cured patients. Icons as in src/effects.ts, all in one texture. */
 import * as THREE from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, cameraViewMatrix, float, floor, mod, texture, uv, vec2, vec4 } from 'three/tsl';
-import type { Person, Thought } from '../core/types';
+import type { Thought } from '../core/types';
+import type { ParkThought } from '../park/core/types';
 import type { Crowd } from './crowd';
 import { P, css } from '../palette';
 
 type Ctx = CanvasRenderingContext2D;
-const ICONS: readonly Thought[] = ['heart', 'spaghetti', 'pin', 'rainbow', 'pill', 'star', 'clock', 'question',
+export type AnyThought = Thought | ParkThought;
+/** pictures of the hospital, the default of buildBubbles */
+export const HOSPITAL_THOUGHTS: readonly AnyThought[] = ['heart', 'spaghetti', 'pin', 'rainbow', 'pill', 'star', 'clock', 'question',
   'ice', 'bolt', 'flower', 'carrot', 'spots', 'nose', 'magnet', 'cloud', 'jam', 'scan', 'toilet', 'sleep', 'wrench', 'book', 'idea'];
+export const PARK_THOUGHTS: readonly AnyThought[] = ['heart', 'star', 'question', 'clock', 'sleep', 'wrench', 'toilet', 'hungry', 'thirsty', 'dizzy', 'expensive', 'litter',
+  'balloon', 'broom', 'home', 'scared', 'bored', 'carousel', 'ferris_wheel', 'teacups', 'pirate_ship', 'bumper_cars'];
 const S = 256, COLS = 6, ROWS = 4;
 const SIZE = 1.15;                 // world units
 const MAX_PX = 120;               // and never taller than this, in css pixels
@@ -15,7 +20,7 @@ const MAX = 28;                    // bubbles on screen at once
 const SHOW = 4.8, PAUSE = 8;       // seconds a thought is shown, and hidden before it comes back
 const FADE_PX: [number, number] = [20, 32]; // gone below, fully visible above this height in css pixels
 
-function drawIcon(g: Ctx, icon: Thought): void {
+function drawIcon(g: Ctx, icon: AnyThought): void {
   g.lineCap = g.lineJoin = 'round';
   if (icon === 'heart') {
     const s = 46;
@@ -123,13 +128,85 @@ function drawIcon(g: Ctx, icon: Thought): void {
     g.fillStyle = css('yellow'); g.beginPath(); g.arc(0, -10, 36, 0, 7); g.fill(); g.beginPath(); g.roundRect(-17, 14, 34, 20, 4); g.fill();
     g.fillStyle = css('greyDark'); g.beginPath(); g.roundRect(-17, 32, 34, 10, 5); g.fill(); g.beginPath(); g.roundRect(-12, 45, 24, 9, 4); g.fill();
     g.strokeStyle = '#ffffff'; g.lineWidth = 7; g.beginPath(); g.arc(0, -10, 24, Math.PI * 1.05, Math.PI * 1.45); g.stroke();
+  } else if (icon === 'hungry') {
+    // a striped box of popcorn
+    g.fillStyle = css('yellow'); for (const [x, y, r] of [[-28, -20, 15], [-10, -34, 17], [12, -32, 17], [30, -18, 14], [0, -16, 18]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    g.fillStyle = '#ffffff'; for (const [x, y] of [[-14, -40], [9, -38], [28, -23], [-30, -25]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+    for (let i = 0; i < 5; i++) { const a = -42 + i * 16.8, b = -30 + i * 12; g.fillStyle = i % 2 ? css('cream') : css('red'); g.beginPath(); g.moveTo(a, -10); g.lineTo(a + 16.8, -10); g.lineTo(b + 12, 54); g.lineTo(b, 54); g.closePath(); g.fill(); }
+  } else if (icon === 'thirsty') {
+    // a glass of lemonade with a straw
+    g.strokeStyle = css('coral'); g.lineWidth = 10; g.beginPath(); g.moveTo(4, 20); g.lineTo(16, -46); g.lineTo(36, -56); g.stroke();
+    g.fillStyle = css('sky'); g.beginPath(); g.moveTo(-36, -28); g.lineTo(36, -28); g.lineTo(26, 54); g.lineTo(-26, 54); g.closePath(); g.fill();
+    g.fillStyle = css('yellow'); g.beginPath(); g.moveTo(-32, -8); g.lineTo(32, -8); g.lineTo(23, 48); g.lineTo(-23, 48); g.closePath(); g.fill();
+    g.fillStyle = css('orange'); g.beginPath(); g.arc(-32, -28, 19, 0, 7); g.fill(); g.fillStyle = css('cream'); g.beginPath(); g.arc(-32, -28, 12, 0, 7); g.fill();
+  } else if (icon === 'dizzy' || icon === 'scared' || icon === 'bored') {
+    const c = icon === 'dizzy' ? 'green' : icon === 'scared' ? 'sky' : 'peach';
+    g.fillStyle = css(c); g.beginPath(); g.arc(0, 0, 50, 0, 7); g.fill(); g.strokeStyle = g.fillStyle = css('navy'); g.lineWidth = 6;
+    if (icon === 'dizzy') {
+      for (const x of [-20, 20]) { g.beginPath(); for (let i = 0; i < 26; i++) { const a = i * 0.5, r = 1 + i * 0.55; g.lineTo(x + Math.cos(a) * r, -8 + Math.sin(a) * r); } g.stroke(); }
+      g.beginPath(); g.moveTo(-24, 28); g.quadraticCurveTo(-12, 16, 0, 27); g.quadraticCurveTo(12, 38, 24, 26); g.stroke();
+      g.fillStyle = css('yellow'); for (const [x, y] of [[-40, -46], [2, -60], [42, -44]]) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 6 : 14; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill(); }
+    } else if (icon === 'scared') {
+      for (const x of [-19, 19]) { g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, -12, 15, 0, 7); g.fill(); g.fillStyle = css('navy'); g.beginPath(); g.arc(x, -10, 6, 0, 7); g.fill(); }
+      g.beginPath(); g.ellipse(0, 26, 12, 15, 0, 0, 7); g.fill();
+      g.fillStyle = css('blue'); g.beginPath(); g.moveTo(46, -44); g.quadraticCurveTo(62, -18, 46, -14); g.quadraticCurveTo(32, -18, 46, -44); g.fill();
+    } else {
+      for (const x of [-20, 20]) { g.beginPath(); g.moveTo(x - 12, -12); g.lineTo(x + 12, -12); g.stroke(); g.beginPath(); g.arc(x, -10, 7, 0, Math.PI); g.fill(); }
+      g.beginPath(); g.moveTo(-14, 24); g.lineTo(16, 24); g.stroke();
+    }
+  } else if (icon === 'expensive') {
+    // a purse with nothing but a moth in it
+    g.fillStyle = css('wood'); g.beginPath(); g.roundRect(-50, -12, 100, 62, 20); g.fill(); g.fillStyle = css('woodDark'); g.beginPath(); g.roundRect(-50, -18, 100, 18, 9); g.fill();
+    g.fillStyle = css('yellow'); g.beginPath(); g.arc(0, 4, 12, 0, 7); g.fill();
+    g.fillStyle = css('lilac'); for (const s of [-1, 1]) { g.beginPath(); g.ellipse(18 + s * 11, -44, 12, 8, s * 0.6, 0, 7); g.fill(); } g.strokeStyle = css('greyDark'); g.lineWidth = 6; g.beginPath(); g.moveTo(18, -49); g.lineTo(18, -36); g.stroke();
+    g.strokeStyle = css('red'); g.lineWidth = 11; g.beginPath(); g.moveTo(-54, 52); g.lineTo(-24, 22); g.moveTo(-24, 52); g.lineTo(-54, 22); g.stroke();
+  } else if (icon === 'litter') {
+    // crumpled cup and wrapper with two flies
+    g.save(); g.rotate(-0.5); g.fillStyle = css('red'); g.beginPath(); g.moveTo(-42, -14); g.lineTo(-2, -18); g.lineTo(-8, 34); g.lineTo(-34, 36); g.closePath(); g.fill(); g.fillStyle = css('cream'); g.beginPath(); g.roundRect(-46, -24, 48, 13, 6); g.fill(); g.restore();
+    g.fillStyle = css('yellow'); g.beginPath(); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6, r = i % 2 ? 17 : 26; g.lineTo(28 + Math.cos(a) * r, 26 + Math.sin(a) * r * 0.8); } g.closePath(); g.fill();
+    g.strokeStyle = css('greyDark'); g.lineWidth = 6; for (const [x, y] of [[30, -36], [-6, -50]]) { g.fillStyle = css('greyDark'); g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.beginPath(); g.moveTo(x - 11, y - 9); g.lineTo(x, y); g.lineTo(x + 11, y - 9); g.stroke(); }
+  } else if (icon === 'balloon') {
+    g.strokeStyle = css('greyDark'); g.lineWidth = 5; g.beginPath(); g.moveTo(0, 26); g.quadraticCurveTo(14, 40, 0, 58); g.stroke();
+    g.fillStyle = css('red'); g.beginPath(); g.ellipse(0, -14, 35, 42, 0, 0, 7); g.fill(); g.beginPath(); g.moveTo(0, 22); g.lineTo(-10, 36); g.lineTo(10, 36); g.fill();
+    g.fillStyle = css('pink'); g.beginPath(); g.ellipse(-14, -30, 8, 13, 0.5, 0, 7); g.fill();
+  } else if (icon === 'broom') {
+    g.rotate(0.6); g.strokeStyle = css('wood'); g.lineWidth = 11; g.beginPath(); g.moveTo(0, -60); g.lineTo(0, 12); g.stroke();
+    g.fillStyle = css('yellow'); g.beginPath(); g.moveTo(-16, 12); g.lineTo(16, 12); g.lineTo(32, 56); g.lineTo(-32, 56); g.closePath(); g.fill();
+    g.fillStyle = css('teal'); g.beginPath(); g.roundRect(-19, 6, 38, 14, 6); g.fill(); g.strokeStyle = css('orange'); g.lineWidth = 5; for (const x of [-12, 0, 12]) { g.beginPath(); g.moveTo(x, 28); g.lineTo(x * 1.5, 50); g.stroke(); }
+  } else if (icon === 'home') {
+    g.fillStyle = css('cream'); g.strokeStyle = css('sand'); g.lineWidth = 6; g.beginPath(); g.roundRect(-34, -10, 68, 60, 6); g.fill(); g.stroke();
+    g.fillStyle = g.strokeStyle = css('coral'); g.lineWidth = 14; g.beginPath(); g.moveTo(-48, -8); g.lineTo(0, -50); g.lineTo(48, -8); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = css('teal'); g.beginPath(); g.roundRect(-12, 16, 24, 34, [12, 12, 0, 0]); g.fill();
+  } else if (icon === 'carousel') {
+    g.strokeStyle = css('yellow'); g.lineWidth = 9; g.beginPath(); g.moveTo(0, -20); g.lineTo(0, 44); g.stroke(); g.fillStyle = css('teal'); g.beginPath(); g.roundRect(-52, 42, 104, 14, 7); g.fill();
+    // a wooden horse
+    g.fillStyle = '#ffffff'; g.strokeStyle = css('purple'); g.lineWidth = 6; g.beginPath(); g.moveTo(-28, 32); g.lineTo(-26, 8); g.quadraticCurveTo(-24, -4, 0, 2); g.lineTo(14, -12); g.lineTo(36, -2); g.lineTo(32, 8); g.lineTo(22, 6); g.lineTo(22, 32); g.lineTo(12, 32); g.lineTo(8, 20); g.lineTo(-14, 20); g.lineTo(-18, 32); g.closePath(); g.stroke(); g.fill();
+    for (let i = 0; i < 4; i++) { g.fillStyle = css(i % 2 ? 'cream' : 'coral'); g.beginPath(); g.moveTo(0, -60); g.lineTo(-54 + i * 27, -24); g.lineTo(-27 + i * 27, -24); g.closePath(); g.fill(); g.beginPath(); g.arc(-40.5 + i * 27, -24, 13.5, 0, Math.PI); g.fill(); }
+  } else if (icon === 'ferris_wheel') {
+    g.strokeStyle = css('greyDark'); g.lineWidth = 9; g.beginPath(); g.moveTo(-26, 56); g.lineTo(0, -6); g.lineTo(26, 56); g.stroke();
+    g.strokeStyle = css('blue'); g.lineWidth = 8; g.beginPath(); g.arc(0, -6, 40, 0, 7); g.stroke(); g.lineWidth = 5; for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(Math.cos(a) * 40, -6 + Math.sin(a) * 40); g.lineTo(-Math.cos(a) * 40, -6 - Math.sin(a) * 40); g.stroke(); }
+    (['red', 'yellow', 'green', 'purple', 'orange', 'pink'] as const).forEach((k, i) => { const a = i * Math.PI / 3; g.fillStyle = css(k); g.beginPath(); g.arc(Math.cos(a) * 40, -6 + Math.sin(a) * 40, 12, 0, 7); g.fill(); }); g.fillStyle = css('navy'); g.beginPath(); g.arc(0, -6, 8, 0, 7); g.fill();
+  } else if (icon === 'teacups') {
+    g.strokeStyle = css('pink'); g.lineWidth = 11; g.beginPath(); g.arc(40, -4, 15, -1.6, 1.8); g.stroke();
+    g.fillStyle = css('pink'); g.beginPath(); g.moveTo(-42, -28); g.lineTo(42, -28); g.quadraticCurveTo(40, 34, 12, 38); g.lineTo(-12, 38); g.quadraticCurveTo(-40, 34, -42, -28); g.fill();
+    g.fillStyle = css('coral'); g.beginPath(); g.ellipse(0, -28, 42, 10, 0, 0, 7); g.fill(); g.fillStyle = css('teal'); g.beginPath(); g.ellipse(0, 46, 52, 10, 0, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; for (const x of [-20, 2, 24]) { g.beginPath(); g.arc(x, 2, 7, 0, 7); g.fill(); }
+  } else if (icon === 'pirate_ship') {
+    g.strokeStyle = css('woodDark'); g.lineWidth = 9; g.beginPath(); g.moveTo(0, 14); g.lineTo(0, -58); g.stroke();
+    g.fillStyle = css('red'); g.beginPath(); g.moveTo(4, -52); g.quadraticCurveTo(48, -36, 40, 4); g.lineTo(4, 4); g.closePath(); g.fill(); g.fillStyle = css('cream'); g.beginPath(); g.moveTo(-6, -40); g.quadraticCurveTo(-34, -28, -34, 4); g.lineTo(-6, 4); g.closePath(); g.fill();
+    g.fillStyle = css('wood'); g.beginPath(); g.moveTo(-60, 2); g.quadraticCurveTo(0, 24, 60, 2); g.quadraticCurveTo(50, 50, 24, 52); g.lineTo(-24, 52); g.quadraticCurveTo(-50, 50, -60, 2); g.fill();
+    g.fillStyle = css('yellow'); for (const x of [-24, 0, 24]) { g.beginPath(); g.arc(x, 32, 7, 0, 7); g.fill(); }
+  } else if (icon === 'bumper_cars') {
+    g.strokeStyle = css('greyDark'); g.lineWidth = 6; g.beginPath(); g.moveTo(-34, 8); g.lineTo(-34, -56); g.stroke(); g.fillStyle = css('yellow'); g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7 : 16; g.lineTo(-34 + Math.cos(a) * r, -52 + Math.sin(a) * r); } g.fill();
+    g.fillStyle = css('blue'); g.beginPath(); g.moveTo(-48, 28); g.lineTo(-46, -12); g.quadraticCurveTo(-26, -18, -20, 4); g.lineTo(18, 4); g.quadraticCurveTo(48, 6, 50, 28); g.closePath(); g.fill();
+    g.strokeStyle = css('navy'); g.lineWidth = 8; g.beginPath(); g.moveTo(8, 2); g.lineTo(-2, -20); g.stroke(); g.fillStyle = css('navy'); g.beginPath(); g.roundRect(-58, 24, 116, 22, 11); g.fill(); g.fillStyle = css('yellow'); g.beginPath(); g.arc(36, 16, 7, 0, 7); g.fill();
   } else {
     g.strokeStyle = css('purple'); g.lineWidth = 17; g.beginPath(); g.arc(0, -20, 25, Math.PI, Math.PI * 2.35); g.quadraticCurveTo(1, 5, 0, 20); g.stroke();
     g.fillStyle = css('purple'); g.beginPath(); g.arc(0, 45, 11, 0, 7); g.fill();
   }
 }
 
-function atlas(): THREE.CanvasTexture {
+function atlas(ICONS: readonly AnyThought[]): THREE.CanvasTexture {
   const c = document.createElement('canvas'); c.width = S * COLS; c.height = S * ROWS;
   const g = c.getContext('2d')!;
   ICONS.forEach((icon, i) => {
@@ -151,20 +228,23 @@ function atlas(): THREE.CanvasTexture {
 /** One person's thought: when it was opened, when it may come next. */
 class Bubble { id = 0; stamp = 0; icon = -1; next = 0; opened = -1; closing = -1; x = 0; y = 0; z = 0; depth = 0 }
 
+/** What is read of somebody: a hospital Person and a ParkPerson both fit. */
+export interface Thinker { id: number; thought: AnyThought | null }
 export interface Bubbles {
   readonly group: THREE.Group;
   /** Call right after `crowd.sync` with the same time. */
-  sync(people: readonly Person[], t: number, dt: number, camera: THREE.Camera): void;
+  sync(people: readonly Thinker[], t: number, dt: number, camera: THREE.Camera): void;
   /** a small burst over a cured patient, e.g. at crowd.headOf(id) */
   confetti(at: THREE.Vector3): void;
   dispose(): void;
 }
 
-export function buildBubbles(crowd: Crowd): Bubbles {
+/** `icons` = the thoughts that may come, at most 24: HOSPITAL_THOUGHTS or PARK_THOUGHTS */
+export function buildBubbles(crowd: Crowd, ICONS: readonly AnyThought[] = HOSPITAL_THOUGHTS): Bubbles {
   const group = new THREE.Group(); group.name = 'bubbles';
 
   // ---- bubbles: camera-facing quads
-  const map = atlas(), quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
+  const map = atlas(ICONS), quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute('position', quad.getAttribute('position')); geo.setAttribute('uv', quad.getAttribute('uv')); geo.setIndex(quad.index);
   const data = new Float32Array(MAX * 2 * 8), buf = new THREE.InstancedInterleavedBuffer(data, 8); buf.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('bPos', new THREE.InterleavedBufferAttribute(buf, 4, 0)); // x y z size

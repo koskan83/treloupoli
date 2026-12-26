@@ -49,6 +49,8 @@ export const footprint = (t: ItemType, rot: number): [number, number] => (rot % 
 export const START_MONEY = 10000;
 const FLOOR_PRICE = 10; // per cell, 40 per tile
 export const HIRE: Record<StaffRole, { price: number; /** per minute */ wage: number }> = { doctor: { price: 300, wage: 100 }, nurse: { price: 200, wage: 70 }, receptionist: { price: 150, wage: 50 }, handyman: { price: 150, wage: 50 } };
+/** Buying land: one strip of so many cells at a time, up to this size. Price per new cell. */
+export const GROW = { step: 8, maxW: 60, maxD: 48, price: 10 };
 /** seconds a patient spends at the reception desk */
 export const REGISTER_TIME = 3;
 export const itemsPrice = (items: readonly { type: ItemType }[]): number => items.reduce((n, i) => n + ITEMS[i.type].price, 0);
@@ -61,7 +63,8 @@ export const REPUTATION = { cured: 1, angry: -2, happeningWon: 5, happeningLost:
 const smallRoom = (t: RoomType): number => roomPrice(t, { x: 0, z: 0, w: ROOMS[t].min[0], d: ROOMS[t].min[1] }, ROOMS[t].required.map((type) => ({ type }))) + 800;
 const cheapest = (stage: RoomDef['stage'], have: ReadonlySet<RoomType>, unlocked: readonly RoomType[]): number => {
   const all = ALL_ROOMS.filter((t) => ROOMS[t].stage === stage);
-  return all.some((t) => have.has(t)) ? 0 : Math.min(...all.filter((t) => unlocked.includes(t)).map(smallRoom));
+  const can = all.filter((t) => unlocked.includes(t)); // the first lessons have none
+  return !can.length || all.some((t) => have.has(t)) ? 0 : Math.min(...can.map(smallRoom));
 };
 /** Money for what is still missing until somebody can be cured: reception, diagnosis, one treatment room (of those that can be built) and a person in each. Nobody ever has less. */
 export function helpFor(desk: boolean, rooms: ReadonlySet<RoomType>, staff: ReadonlySet<StaffRole>, unlocked: readonly RoomType[] = ALL_ROOMS): number {

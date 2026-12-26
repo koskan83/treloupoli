@@ -3,6 +3,7 @@ import * as sim from './sim.ts';
 
 export { defaultMap } from './sim.ts';
 export { bigMap } from './levels.ts';
+export { grown } from './layout.ts';
 /** Without `money` and `level` everything is free. A level brings its own money, goals and patients. */
 export function createSim(opts?: { seed?: number; map?: GameMap; money?: number; level?: number }): SimApi { return sim.createSim(opts); }
 /** Throws an Error with a message fit for the player if the data is broken or from another version. */

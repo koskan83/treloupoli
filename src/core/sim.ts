@@ -1,7 +1,7 @@
 import type { Check, Clip, Command, Desk, Door, GameMap, GameState, HappeningKind, Illness, Item, Look, NewItem, Person, Rect, Room, RoomType, SimApi, SimEvent, StaffRole, Thought } from './types.ts';
 import { TICKS_PER_SECOND } from './types.ts';
 import { ALL_ILLNESSES, ALL_ROOMS, HIRE, ILLNESSES, ITEMS, REGISTER_TIME, REPAIR_TIME, REPUTATION, RESEARCH_TIME, ROOMS, SKILL, START_MONEY, TIRED, WEAR, helpFor, resale, roomPrice, wearsOut } from './catalog.ts';
-import { LEVELS, levelOf, progress } from './levels.ts';
+import { LEVELS, levelOf, progress, type Level } from './levels.ts';
 import { BODY, DX, DZ, Grid, doorCells, inRect, itemRect } from './grid.ts';
 import * as L from './layout.ts';
 
@@ -257,6 +257,12 @@ export class Sim implements SimApi {
     }
     return this.trial(p);
   }
+  /** The present layout on another map, tried out. */
+  private widen(to: GameMap): Trial {
+    const s = this.state, old = s.map;
+    s.map = to;
+    try { return this.trial(this.plan()); } finally { s.map = old; }
+  }
   private apply(t: Trial) {
     const s = this.state, plan = t.plan!, same = this.unchanged(plan.items), old = new Map(s.rooms.map((r) => [r.id, r]));
     const next = plan.rooms.map((r): Room => old.get(r.id) ?? { id: r.id, type: r.type, rect: { ...r.rect }, door: { ...r.door }, queue: [], patientId: null, staffId: null, users: [], wear: r.wear, broken: r.broken });
@@ -316,6 +322,7 @@ export class Sim implements SimApi {
       case 'placeItem': return ITEMS[c.item.type].price;
       case 'removeItem': { const i = items.find((q) => q.id === c.id); return i ? -resale(ITEMS[i.type].price) : 0; }
       case 'removeRoom': { const r = rooms.find((q) => q.id === c.id); return r ? -resale(roomPrice(r.type, r.rect, items.filter((i) => i.roomId === r.id))) : 0; }
+      case 'expand': { const to = has(['e', 's'], c.side) ? L.grown(this.state.map, c.side) : null; return to ? L.growPrice(this.state.map, to) : 0; }
       default: return 0;
     }
   }
@@ -344,6 +351,7 @@ export class Sim implements SimApi {
       case 'repair': { const r = this.state.rooms.find((q) => q.id === c.roomId); return !r ? L.fail('notFound') : r.wear > 0 || r.broken ? L.OK : L.fail('notNow'); }
       case 'answer': return this.state.happening?.phase === 'offered' ? L.OK : L.fail('notNow');
       case 'setCalm': return L.OK;
+      case 'expand': return !has(['e', 's'], c.side) ? L.fail('notFound') : !L.grown(this.state.map, c.side) ? L.fail('full') : this.priced(c, this.widen(L.grown(this.state.map, c.side)!).check);
       default: return L.fail('notFound');
     }
   }
@@ -419,6 +427,18 @@ export class Sim implements SimApi {
         if (c.type === 'buildRoom') s.nextId += 1 + c.items.length; else if (c.type === 'placeItem') s.nextId++;
         this.apply(t);
         return L.OK;
+      }
+      case 'expand': {
+        const k = this.check(c);
+        if (!k.ok) return k;
+        const to = L.grown(s.map, c.side)!, t = this.widen(to);
+        this.pay(this.cost(c));
+        s.map = to;
+        this.makeGates();
+        this.apply(t);
+        // the edge of the map moved: whoever is on the way home looks for it again
+        for (const p of s.people) { const b = this.brains.get(p.id)!; if (b.st === 'out' && b.mode === 'walk') this.enter(p, b, 'out'); }
+        return k;
       }
       case 'dropStaff': case 'sendStaff': {
         const k = this.check(c);
@@ -1238,7 +1258,7 @@ export class Sim implements SimApi {
     const s = this.state, l = s.level, def = levelOf(s);
     if (!l || !def || l.result !== 'playing') return;
     if (!s.calm && s.reputation <= def.loseAt) { l.result = 'lost'; this.events.push({ type: 'levelLost' }); }
-    else if (def.goals.every((g) => progress(s, g) >= g.n)) {
+    else if (progress(s, def.goal) >= def.goal.n) {
       const minutes = (s.tick - l.since) / (60 * T);
       l.result = 'won'; l.stars = minutes <= def.stars[0] ? 3 : minutes <= def.stars[1] ? 2 : 1; this.events.push({ type: 'levelWon' });
     }
@@ -1397,6 +1417,17 @@ export function createSim(opts: { seed?: number; map?: GameMap; money?: number; 
   if (wrong) throw new Error(`Bad map: ${wrong}`);
   if (opts.level !== undefined && !level) throw new Error(`No level ${opts.level}`);
   const seed = (opts.seed ?? 1) | 0;
-  return new Sim({ version: 2, tick: 0, seed, nextId: 1, map, rooms: [], items: [], people: [], layoutRev: 0, stats: { arrived: 0, cured: 0, leftAngry: 0, byIllness: {} }, unlocked: [...(level?.rooms ?? ALL_ROOMS)], research: { current: null, progress: 0 }, happening: null, calm: false, desks: [], reputation: 50,
+  const sim = new Sim({ version: 2, tick: 0, seed, nextId: 1, map, rooms: [], items: [], people: [], layoutRev: 0, stats: { arrived: 0, cured: 0, leftAngry: 0, byIllness: {} }, unlocked: [...(level?.rooms ?? ALL_ROOMS)], research: { current: null, progress: 0 }, happening: null, calm: false, desks: [], reputation: 50,
     level: level ? { id: level.id, since: 0, result: 'playing', stars: 0 } : null, money: opts.money ?? level?.money ?? null, arrivalRate: level?.arrivals ?? 0, rng: seed });
+  return level?.ready ? prepared(sim, level.ready) : sim;
+}
+/** What a lesson has ready is a gift: it costs nothing, makes no noise and cannot be undone. */
+function prepared(sim: Sim, r: NonNullable<Level['ready']>): Sim {
+  const s = sim.state, money = s.money, must = (c: Command) => { const k = sim.do(c); if (!k.ok) throw new Error(`Level ${s.level!.id}: ${k.problem}`); };
+  s.money = null;
+  for (const [room, rect, door] of r.rooms) must({ type: 'buildRoom', room, rect, door, items: sim.autoFurnish(room, rect, door) ?? [] });
+  must({ type: 'placeItem', item: { type: 'reception_desk', x: r.desk[0], z: r.desk[1], rot: 0 }, roomId: null });
+  for (const role of r.staff) must({ type: 'hire', role });
+  s.money = money;
+  return Sim.load(sim.save());
 }

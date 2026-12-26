@@ -22,13 +22,16 @@ OUT = os.path.join(ROOT, 'public/models/crowd')
 TMP = os.path.join(ROOT, '.tmp/crowd')
 STAFF, OLD = ['doctor', 'nurse', 'receptionist'], ['patient_balloon', 'patient_spaghetti', 'patient_rainbow']
 NAMES = STAFF + OLD + ['patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip']
+PARK = ['visitor_boy', 'visitor_girl', 'visitor_dad', 'visitor_grandma', 'cleaner', 'mascot']; NAMES += PARK
 LEVELS = ('mid', 'far', 'tiny')              # seen up to about 420, 190 and 95 pixels high
 #                 body mid, far, tiny | symptom mid, far, tiny
 TRIS = dict(doctor=(4600, 1500, 480), nurse=(4200, 1300, 420), receptionist=(4600, 1450, 480), patient_balloon=(4200, 1300, 420), patient_spaghetti=(5600, 1800, 560), patient_rainbow=(4200, 1250, 420),
             patient_ice=(4000, 1200, 440, 700, 260, 90), patient_robot=(4600, 1500, 480), patient_flower=(3900, 1150, 380, 2600, 900, 220), patient_bunny=(3900, 1150, 380, 1000, 330, 110), patient_spots=(4600, 1400, 440),
-            patient_nose=(4000, 1200, 390, 260, 110, 44), patient_magnet=(3900, 1150, 380, 1300, 420, 130), patient_cloud=(4200, 1250, 400, 700, 260, 90), patient_jam=(4000, 1200, 380, 1500, 500, 150), handyman=(4800, 1500, 460), vip=(4700, 1500, 460))
+            patient_nose=(4000, 1200, 390, 260, 110, 44), patient_magnet=(3900, 1150, 380, 1300, 420, 130), patient_cloud=(4200, 1250, 400, 700, 260, 90), patient_jam=(4000, 1200, 380, 1500, 500, 150), handyman=(4800, 1500, 460), vip=(4700, 1500, 460),
+            visitor_boy=(4000, 1200, 390), visitor_girl=(4100, 1250, 400), visitor_dad=(4300, 1300, 410), visitor_grandma=(4300, 1300, 420), cleaner=(4400, 1350, 430), mascot=(4000, 1200, 400))
 VOXEL = dict(mid=.015, far=.02, tiny=.026)
-KIND = dict(plain=0., tint=.5, gloss=1.)     # vertex colour alpha; tint = multiplied by the person's own colour
+KIND = dict(plain=0., tint=.5, gloss=1., skin=1.5, hair=2., cloth=2.5)     # kind of surface per vertex; tint, skin, hair and cloth = multiplied by the person's own colours
+ALPHA = np.array([0, .5, 0, 2 / 3, 1, 1 / 3])     # 1 - alpha in the picture, by twice the kind. In the park plain, cloth, skin and hair lie in the order in which they meet on a body
 FACES = [{}, dict(happy=.55), dict(sad=.8), dict(blink=1., happy=1.),    # calm, happy, sad, laughing: weights of src/characters.ts
          dict(blink=1.), dict(blink=1., happy=.55), dict(blink=1., sad=.8)]  # the first three with closed eyes
 TEXS = dict(mid=512, far=384, tiny=192); TEX = 512    # body square; the crowd renderer expects these sizes. Body, top left. Faces are half as wide: 2 x 2 to its right, the rest and one plain tile below
@@ -38,7 +41,7 @@ def lin(h):
     c = np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)]) / 255
     return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 GOWN = dict(patient_balloon=lin('BDE3FA'), patient_spaghetti=lin('BFEBDD'))
-GLASSES = lin('1F6F78')
+GLASSES = dict(doctor=lin('1F6F78'), visitor_grandma=lin('8566C9'))
 
 # ------------------------------------------------------------------ glb in
 CT = {5120: np.int8, 5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -63,12 +66,12 @@ def read(name):
         for p in me['primitives']:
             A = p['attributes']; v = acc(A['POSITION']).astype(float); c = acc(A['COLOR_0'])
             c = c[:, :3] / (np.iinfo(c.dtype).max if c.dtype != np.float32 else 1.); mat = j['materials'][p['material']]['name']
-            k = {'vinyl': 'plain', 'gloss': 'gloss', 'cycle': 'tint'}[mat]
+            k = {'vinyl': 'plain', 'cycle': 'tint'}.get(mat, mat)
             V.append(v); N.append(acc(A['NORMAL']).astype(float)); C.append(np.c_[c, np.full(len(v), KIND[k])])
             J.append(acc(A['JOINTS_0']).astype(int)); W.append(acc(A['WEIGHTS_0']).astype(float))
             f = acc(p['indices']).reshape(-1, 3).astype(int) + o; F.append(f); part += [me['name']] * len(v); o += len(v)
             for i, q in enumerate(M): M[q].append(acc(p['targets'][i]['POSITION']).astype(float) if 'targets' in p else np.zeros_like(v))
-    m = Mesh(); m.V, m.N, m.C, m.J, m.W, m.F = map(np.concatenate, (V, N, C, J, W, F)); m.part = np.array(part)
+    m = Mesh(); m.name = name; m.V, m.N, m.C, m.J, m.W, m.F = map(np.concatenate, (V, N, C, J, W, F)); m.part = np.array(part)
     m.M = {k: np.concatenate(v) for k, v in M.items()}; m.joints = joints
     # connected parts (positions welded, so material seams do not split them)
     key = {}; par = list(range(len(m.V)))
@@ -87,7 +90,7 @@ def read(name):
         near = lambda col: np.linalg.norm(mean / np.linalg.norm(mean) - col / np.linalg.norm(col)) < .09
         if name in GOWN and m.part[q][0] == 'body' and near(GOWN[name]) and (m.V[q].max(0) - m.V[q].min(0)).max() > .2:
             m.C[q, 3] = KIND['tint']; print('  gown part', q.sum(), np.round(mean, 2))
-        if name == 'doctor' and m.part[q][0] == 'head' and near(GLASSES): m.thin |= q
+        if name in GLASSES and m.part[q][0] == 'head' and m.C[q, 3][0] == 0 and near(GLASSES[name]) and m.V[q][:, 1].max() < 1.75: m.thin |= q
     print(name, 'verts', len(m.V), 'tris', len(m.F), 'parts', m.comp.max() + 1, 'thin', m.thin.sum())
     return m
 
@@ -220,7 +223,7 @@ def add_thin(m, R, uv):
     R.uv = np.vstack([R.uv, np.tile(uv, (k, 1))]); R.flag = np.r_[R.flag, np.zeros(k)]
 
 def paint(m, R, level):
-    V = R.V; SS = 2; real_glasses = level == 'mid'; reach = dict(mid=.045, far=.045, tiny=.07)[level]; gloss2plain = lambda c: np.where(c > .75, 0, c)
+    V = R.V; SS = 2; real_glasses = level == 'mid'; reach = dict(mid=.045, far=.045, tiny=.07)[level]; own = lambda c: ALPHA[np.round(c * 2).astype(int)]
     ill = (m.part == 'symptom')[m.F].any(1); well = ~ill & ~(m.thin[m.F].any(1)) if real_glasses else ~ill
     def look(bv, p, n, reach):
         s = Vector(p + n * reach); d = Vector(-n); left = reach * 2.2
@@ -247,14 +250,14 @@ def paint(m, R, level):
             tr = srcs[g][K[o]]; A = MV[tr]; v0, v1, v2 = A[:, 1] - A[:, 0], A[:, 2] - A[:, 0], Q[o] - A[:, 0]; dot = lambda x, y: (x * y).sum(1)
             d00, d01, d11, d20, d21 = dot(v0, v0), dot(v0, v1), dot(v1, v1), dot(v2, v0), dot(v2, v1); d = d00 * d11 - d01 * d01; ok = np.abs(d) > 1e-18; d = np.where(ok, d, 1)
             v, w = np.where(ok, (d11 * d20 - d01 * d21) / d, 0), np.where(ok, (d00 * d21 - d01 * d20) / d, 0); W = np.clip(np.stack([1 - v - w, v, w], 1), 0, 1); W /= W.sum(1)[:, None]
-            c = (W[:, :, None] * m.C[tr]).sum(1); c[:, 3] = gloss2plain(m.C[tr[:, 0], 3]); img[ys[o], xs[o]] = c
+            c = (W[:, :, None] * m.C[tr]).sum(1); c[:, 3] = own(m.C[tr[:, 0], 3]); img[ys[o], xs[o]] = c
         k = T >= 0; img = fill(img, k, 6); return img.reshape(res, SS, res, SS, 4).mean((1, 3))
     body = bake(~R.face, TEX, m.V, False); H = TEX // 2; tiles = []
     for w in FACES: tiles.append(bake(R.face, H, m.V + sum((m.M[k] * x for k, x in w.items()), np.zeros_like(m.V)), True))
     aw, ah = TEX * 2, TEX + H; atlas = np.zeros((ah, aw, 4)); atlas[:TEX, :TEX] = body; place = lambda i: ((i // 2) * H, TEX + (i % 2) * H) if i < 4 else (TEX, (i - 4) * H)
     for i, t in enumerate(tiles): y, x = place(i); atlas[y:y + H, x:x + H] = t
-    y, x = place(7); atlas[y:y + H, x:x + H, :3] = GLASSES * .93
-    a = np.clip(atlas, 0, 1); c = a[..., :3]; a[..., :3] = np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055); a[..., 3] = 1 - a[..., 3]  # alpha 1 = plain, .5 = tinted
+    y, x = place(7); atlas[y:y + H, x:x + H, :3] = GLASSES.get(m.name, GLASSES['doctor']) * .93
+    a = np.clip(atlas, 0, 1); c = a[..., :3]; a[..., :3] = np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055); a[..., 3] = np.maximum(1 - a[..., 3], 2 / 255)  # alpha 1 = plain, .5 = tinted; never 0 (hair), there WebP throws the colour away
     R.image = np.round(a * 255).astype(np.uint8)
     # final uv in the whole atlas; row 0 of the image is v = 0 in glTF
     U = R.UV.copy(); U[~R.face] *= [TEX / aw, TEX / ah]; U[R.face] = [TEX / aw, 0] + U[R.face] * [H / aw, H / ah]
