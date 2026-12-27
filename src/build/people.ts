@@ -4,7 +4,7 @@ import type { Check, GameState, Person, Room, StaffRole } from '../core/types';
 import { hasStaff, isOpen, machineOf, roomLabel, toFind, wears } from './facts';
 import { I, stars } from './icons';
 import type { Html } from './screens';
-import { LAB_FAME, MOOD, STAFF, STAGE, VISIT, about, doing, personName } from './texts';
+import { LAB_FAME, MOOD, STAFF, STAGE, VISIT, about, doing, personName, whyBubble, whySad } from './texts';
 
 const byId = (s: GameState, id: number | null): Person | undefined => (id === null ? undefined : s.people.find((p) => p.id === id));
 const pct = (v: number): number => Math.round(Math.min(Math.max(v || 0, 0), 1) * 20) * 5;
@@ -21,12 +21,12 @@ function visit(p: Person): string {
 
 export function personCard({ btn, pic }: Html, s: GameState, p: Person, following: boolean, close: string): string {
   const staff = p.kind === 'staff', v = pct(p.patience), e = pct(p.energy ?? 1), learned = pct(p.learned ?? 0);
-  const sub = p.stage === 'register' || p.stage === 'diagnose' || p.stage === 'scan' ? 'Τι να έχει άραγε;' : about(p.look);
+  const sub = p.stage === 'register' || p.stage === 'diagnose' || p.stage === 'scan' ? 'Τι να έχει άραγε;' : p.stage === 'done' ? about(p.look).replace('Έχει', 'Είχε') : about(p.look);
   const state = staff
     ? `${stars(p.skill ?? 1, 'mid')}<div class="bt-facts"><div>${I.energy}<div><span>${e > 60 ? 'Γεμάτη ενέργεια' : e > 30 ? 'Λίγη κούραση' : 'Χρειάζεται ξεκούραση'}</span>${meter('Ενέργεια', e, tone(e))}</div></div>
       ${(p.skill ?? 1) < 3 ? `<div>${I.school}<div><span>${p.activity === 'learning' ? 'Μαθαίνει τώρα' : 'Για το επόμενο αστέρι'}</span>${meter('Μάθηση για το επόμενο αστέρι', learned, 'learn')}</div></div>` : ''}</div>`
     : p.kind === 'vip' ? '' : `<div class="bt-mood">${I[p.mood === 'sad' ? 'angry' : p.mood]}<div><span>${MOOD[p.mood]}</span>${meter('Υπομονή', v, tone(v))}<small>Υπομονή</small></div></div>`;
-  return `<div class="bt-panel bt-info${staff ? ' bt-worker' : ''}">${close}<div class="bt-face">${pic(`look:${p.look}`, 'bt-photo')}</div><h2>${personName(p)}</h2><p class="bt-sub">${sub}</p>${visit(p)}${state}
+  return `<div class="bt-panel bt-info${staff ? ' bt-worker' : ''}">${close}<div class="bt-face">${pic(`${p.stage === 'done' ? 'well' : 'look'}:${p.look}`, 'bt-photo')}</div><h2>${personName(p)}</h2><p class="bt-sub">${sub}</p>${whyBubble(whySad(p, s))}${visit(p)}${state}
     <p class="bt-do">${doing(p, s)}</p>${p.sooty && p.activity !== 'leaving' ? '<p class="bt-do">Μουτζουρώθηκε όταν έσκασε το μηχάνημα. Τώρα έχει προτεραιότητα στην ουρά!</p>' : ''}
     ${staff && p.activity !== 'leaving' ? btn('send', `${I.send}<span>Στείλε σε…</span>`, { cls: 'bt-wide bt-go bt-full' }) : ''}
     <div class="bt-row">${btn('follow', `${I.eye}<span>${following ? 'Σταμάτα' : 'Ακολούθησε'}</span>`, { cls: 'bt-wide', on: following })}${staff && p.activity !== 'leaving' ? btn('fire', `${I.x}<span>Αποχαιρέτησε</span>`, { cls: 'bt-wide bt-warn' }) : ''}</div></div>`;
@@ -78,5 +78,5 @@ export function roomCard(h: Html, s: GameState, r: Room, chosen: number | null, 
   const idea = r.type === 'research' ? `<div class="bt-line">${doctor ? pic(`look:${doctor.look}`, 'bt-mini') : '<span class="bt-mini bt-none">?</span>'}<div><small>Σκέφτεται εδώ</small><b class="${doctor ? '' : 'want'}">${doctor ? personName(doctor) : STAFF.doctor.need}</b></div></div>${doctor ? '' : h.hire('doctor', 'bt-full')}
     ${cur ? `<div class="bt-machine"><div>${I.idea}<div><b>${ROOMS[cur].name}</b><span>Σε λίγο ανοίγει</span></div></div>${meter('Έρευνα', pct(s.research.progress), 'learn')}</div>` : ''}${!toFind(s).some((t) => !isOpen(s, t)) ? `<p class="bt-do">${LAB_FAME}</p>` : btn('lab', `${I.idea}<span>${cur ? 'Δες την έρευνα' : 'Διάλεξε έρευνα'}</span>`, { cls: `bt-wide bt-full${cur ? '' : ' bt-go'}` })}` : '';
   return `<div class="bt-panel bt-info">${close}<h2>${roomLabel(s, r)}</h2>${machine(h, s, r)}${idea || (d.staff ? postCard(h, s, d.staff, r.id, r, chosen, r.broken) : inside)}
-    <div class="bt-row">${btn('editroom', `${I.items}<span>Έπιπλα</span>`, { cls: 'bt-wide' })}${btn('killroom', `${I.demolish}<span>Γκρέμισε</span>`, { cls: 'bt-wide bt-warn' })}</div></div>`;
+    <div class="bt-row">${btn('editroom', `${I.items}<span>Έπιπλα</span>`, { cls: 'bt-wide' })}${btn('resize', `${I.size}<span>Μέγεθος</span>`, { cls: 'bt-wide', label: 'Άλλαξε το μέγεθος' })}</div>${btn('killroom', `${I.demolish}<span>Γκρέμισε</span>`, { cls: 'bt-wide bt-warn bt-full' })}</div>`;
 }

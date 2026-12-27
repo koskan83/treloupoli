@@ -20,6 +20,14 @@ function order(s: ReturnType<typeof createSim>, r: (n: number) => number): Comma
     default: return { type: 'answer', accept: r(4) > 0 };
   }
 }
+/** The same room with other walls, sometimes another door; what no longer fits is furnished anew. */
+function reshape(s: ReturnType<typeof createSim>, r: (n: number) => number): Command | null {
+  const q = s.state.rooms[r(s.state.rooms.length || 1)]; if (!q) return null;
+  const a = q.rect, rect = [R(a.x, a.z, a.w + 2 * r(4) - 4, a.d + 2 * r(3) - 2), R(a.x + 2, a.z, a.w - 2, a.d), R(a.x - 2, a.z, a.w + 2, a.d), R(a.x, a.z - 2, a.w, a.d + 2), a][r(5)], all = doors(rect);
+  const door = all.find((d) => d.side === q.door.side && d.at === q.door.at && r(4)) ?? all[r(all.length || 1)]; if (!door) return null;
+  const items = s.state.items.filter((i) => i.roomId === q.id).map(({ type, x, z, rot }) => ({ type, x, z, rot })), fit = r(3) ? null : s.autoFurnish(q.type, rect, door);
+  return { type: 'resizeRoom', id: q.id, rect, door, items: fit ?? items };
+}
 export const wild = (seed: number) => test(`builders gone wild, seed ${seed}`, () => {
   // every third one is a level, with money to burn
   const s = createSim(seed % 3 ? { seed } : { seed, level: seed % 2 ? 1 : 5, money: 200000 }), r = rng(seed * 999), count: Record<string, number> = {}, seen: Record<string, number> = {}, stuck = watch(s);
@@ -34,6 +42,7 @@ export const wild = (seed: number) => test(`builders gone wild, seed ${seed}`, (
     else if (pick < 34) plan = { type: 'placeItem', item: { type: 'reception_desk', x: 6 + r(36), z: 6 + r(28), rot: r(4) as Rot }, roomId: null };
     else if (pick < 55) { const room = r(3) && s.state.rooms.length ? s.state.rooms[r(s.state.rooms.length)] : null, a = room ? room.rect : s.state.map.building; plan = { type: 'placeItem', item: { type: TYPES[r(TYPES.length)], x: a.x + r(a.w), z: a.z + r(a.d), rot: r(4) as Rot }, roomId: room ? room.id : null }; }
     else if (pick < 70 && s.state.items.length) { const i = s.state.items[r(s.state.items.length)]; plan = { type: 'moveItem', id: i.id, x: i.x + r(5) - 2, z: i.z + r(5) - 2, rot: r(4) as Rot }; }
+    else if (pick < 76) plan = reshape(s, r);
     else if (pick < 80 && s.state.items.length) plan = { type: 'removeItem', id: s.state.items[r(s.state.items.length)].id };
     else if (pick < 88) { if (s.undo()) count.undo = (count.undo ?? 0) + 1; }
     else if (pick < 93) { if (s.redo()) count.redo = (count.redo ?? 0) + 1; }
@@ -64,6 +73,7 @@ export const pester = (seed: number) => test(`everything at once, seed ${seed}`,
   for (let k = 0; k < 900; k++) {
     const { rooms, items, people } = s.state, act = (c: Command | null) => { if (!c) return; const said = s.check(c), got = s.do(c); assert.deepEqual(got, said); const key = c.type + (got.ok ? '' : ':' + got.problem); did[key] = (did[key] ?? 0) + 1; };
     if (r(3) === 0) act(order(s, r));
+    if (r(8) === 0) { const c = reshape(s, r); if (c && s.do(c).ok) { during.reshape = (during.reshape ?? 0) + 1; for (let t = r(30); t >= 0; t--) { s.tick(); invariants(s); } if (r(2)) s.undo(); } }
     if (s.state.happening?.phase === 'offered') act({ type: 'answer', accept: r(5) > 0 });
     // take something away from under somebody who is using it, look, and put it back
     if (r(9) === 0) {

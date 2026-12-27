@@ -120,7 +120,7 @@ async function start(): Promise<void> {
     pickRoom(x, y) { const g = groundAt(x, y); return g ? (sim.state.rooms.find((r) => g.x > r.rect.x && g.x < r.rect.x + r.rect.w && g.z > r.rect.z && g.z < r.rect.z + r.rect.d)?.id ?? null) : null; },
     headOf(id, out) { const p = person(id); if (!p) return false; out.set(p.x, p.y + 2.3, p.z); return true; },
     hide(ref) { hidden = ref; rebuild(); },
-    setSpeed(s) { speed = s; }, setEvening: (on) => light.setEvening(on),
+    setSpeed(s) { speed = s; }, dress: () => {}, setEvening: (on) => light.setEvening(on),
     focus(x, z) { follow = { x, z }; },
     newGame: (kind) => console.log('newGame', kind), startMenu: q.has('menu'),
   });

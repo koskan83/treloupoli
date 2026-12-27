@@ -82,7 +82,7 @@ export class ParkSound extends Place {
         if (at === undefined || now >= at) { this.due.set(a.id, now + every * (0.6 + this.rnd() * 0.8)); if (at !== undefined) this.say(name, centre(a), { pitch, volume: 0.65 }); }
       }
     }
-    for (const f of s.scenery) if (f.type === 'fountain') { const c = middle(f, SCENERY.fountain); want('fountain', f.id, c.x, c.z, 0.5); }
+    for (const f of s.scenery) if (f.type === 'fountain' || f.type === 'color_fountain') { const c = middle(f, SCENERY[f.type]); want('fountain', f.id, c.x, c.z, 0.5); }
 
     this.audio.dim(this.audio.sound ? Math.min(first ? 0.6 : 1, 1 - 0.85 * Math.min(1, organ * 1.6)) : 1); // two waltzes at once are noise
     const room = LOOPS_AT_ONCE - (evening < 0.97 ? 1 : 0) - (evening > 0.03 ? 1 : 0) - 1 - (first ? 1 : 0);
@@ -99,6 +99,7 @@ export class ParkSound extends Place {
       case 'leftHappy': this.say('giggle', byId(s.people, e.personId), { volume: 0.7 }); break;
       case 'leftSad': this.say('sad', byId(s.people, e.personId), { volume: 0.8 }); break;
       case 'dizzy': this.say('dizzy', byId(s.people, e.personId), { volume: 0.8 }); break;
+      case 'round': case 'power': this.tell('cheer'); break;
       case 'smoking': this.tell('smoke', centre(byId(s.attractions, e.id))); break;
       case 'broke': this.tell('bang', centre(byId(s.attractions, e.id))); break;
       case 'repaired': this.tell('fixed', centre(byId(s.attractions, e.id))); break;

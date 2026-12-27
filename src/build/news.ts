@@ -1,5 +1,6 @@
 /** Which events are worth a message, and what it says. The calm rule: one message per thing, and only if the player can do something about it. */
-import { ROOMS } from '../core/catalog';
+import { ILLNESSES, ROOMS } from '../core/catalog';
+import { endlessRound } from '../core/levels';
 import type { GameState, Illness, RoomType, SimEvent } from '../core/types';
 import { curing, hasStaff, isOpen, lockOf, roomLabel } from './facts';
 import { happeningWords } from './happening';
@@ -16,6 +17,10 @@ export function buildNews(st: () => GameState, toast: Toast): News {
       switch (e.type) {
         case 'wages': toast(`Πλήρωσες μισθούς: ${euro(e.amount)}`, I.staff, '', { key: 'wages', cool: 50 }); break;
         case 'help': toast(`Ο δήμαρχος σου έστειλε δώρο ${euro(e.amount)} για να συνεχίσεις!`, I.coin, 'good'); break;
+        case 'round': { // what came along with it is worth a word too
+          const old = endlessRound(e.round - 1).illnesses, fresh = endlessRound(e.round).illnesses.find((i) => !old.includes(i));
+          toast(`Γύρος ${e.round}!${e.amount ? ` Δώρο ${euro(e.amount)}.` : ''}${fresh ? ` Έρχεται και: ${ILLNESSES[fresh].name}` : ''}`, I.star, 'good'); break;
+        }
         case 'smoking': if (!hasStaff(s, 'handyman')) toast(`Καπνίζει: ${name(e.roomId)}. Ένας επιστάτης θα το έφτιαχνε!`, I.smoke, 'warn', { go: 'hands', key: 'smoking', cool: 60 }); break;
         case 'broke': toast(`Μπουμ! Χάλασε: ${name(e.roomId)}`, I.smoke, 'bad', { go: `goto:${e.roomId}`, key: `broke${e.roomId}`, cool: 5 }); break;
         case 'repaired': toast(`Σαν καινούριο: ${name(e.roomId)}`, I.wrench, 'good', { key: `fix${e.roomId}`, cool: 30 }); break;

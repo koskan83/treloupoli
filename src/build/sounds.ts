@@ -32,7 +32,7 @@ export const followSwitches = (then: () => void): void => addEventListener('page
 // ---------------------------------------------------------------- one action, one sound
 /** what each command of the two engines sounds like; the others are ordinary buttons */
 const DONE: Record<string, SfxName> = {
-  buildRoom: 'place', placeItem: 'place', moveItem: 'place', dropStaff: 'place', sendStaff: 'place', expand: 'place', buildPath: 'place', buildAttraction: 'place', placeScenery: 'place', setTrack: 'place',
+  buildRoom: 'place', resizeRoom: 'place', moveAttraction: 'place', moveScenery: 'place', placeItem: 'place', moveItem: 'place', dropStaff: 'place', sendStaff: 'place', expand: 'place', buildPath: 'place', buildAttraction: 'place', placeScenery: 'place', setTrack: 'place',
   removeRoom: 'remove', removeItem: 'remove', removePath: 'remove', removeAttraction: 'remove', removeScenery: 'remove', hire: 'hire', setCalm: 'switch', setOpen: 'switch',
 };
 /** the more telling one wins; not listed = 4 */

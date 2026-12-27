@@ -5,14 +5,15 @@
  * Same grid as the hospital: 1 cell = 1 world unit, cell (x, z) covers x..x+1, z..z+1, y = 0 is the ground.
  * Paths and attractions snap to TILES of 2 x 2 cells; scenery uses single cells. Rot in quarter turns: 0 faces +Z, 1 +X, 2 -Z, 3 -X.
  */
-import type { Clip, Door, Mood, Rect, Rot } from '../../core/types.ts';
+import type { Power, Resting } from '../../core/powers.ts';
+import type { Clip, Door, Mood, Rect, Rot, Upset } from '../../core/types.ts';
 export type { Clip, Door, Mood, Rect, Rot };
 export { TILE, TICKS_PER_SECOND } from '../../core/types.ts';
 
 export type RideType = 'carousel' | 'ferris_wheel' | 'teacups' | 'pirate_ship' | 'bumper_cars' | 'coaster';
 export type ShopType = 'popcorn' | 'ice_cream' | 'lemonade' | 'balloons' | 'toilets';
 export type AttractionType = RideType | ShopType;
-export type SceneryType = 'park_bench' | 'park_bin' | 'park_lamp' | 'flower_bed' | 'park_tree' | 'fountain' | 'topiary' | 'flag_pole';
+export type SceneryType = 'park_bench' | 'park_bin' | 'park_lamp' | 'flower_bed' | 'park_tree' | 'fountain' | 'topiary' | 'flag_pole' | 'rainbow' | 'rocket' | 'color_fountain' | 'gold_duck';
 export type StaffRole = 'cleaner' | 'mechanic' | 'entertainer';
 
 /** Four ordinary, cheerful visitors (tints vary by id) and three kinds of staff; the mechanic is the hospital's handyman. */
@@ -25,12 +26,17 @@ export type Carry = 'popcorn' | 'ice_cream' | 'lemonade' | 'balloon';
 export type ParkActivity = 'arriving' | 'walking' | 'queueing' | 'boarding' | 'riding' | 'buying' | 'eating' | 'sitting' | 'dizzy' | 'toilet' | 'leaving'
   | 'idle' | 'sweeping' | 'repairing' | 'entertaining';
 
+/** What spoils a visit. shut = closed while they stood in line, full = every line was full, nothing = no ride to their taste */
+export type ParkWhy = 'dear' | 'nothing' | 'full' | 'wait' | 'broken' | 'shut' | 'hungry' | 'thirsty' | 'toilet' | 'tired' | 'dizzy' | 'litter';
+export type ParkUpset = Upset<ParkWhy, AttractionType>;
+
 export interface Visitor {
   /** euros left */ money: number;
   /** 0 = none .. 1 = urgent */ hunger: number; thirst: number; toilet: number; tired: number; nausea: number;
   /** 0..1, the mood of the visit */ happiness: number;
   /** strongest intensity and nausea (0..10) this visitor likes */ maxIntensity: number; maxNausea: number;
   carry: Carry | null; /** rides taken */ rides: number; spent: number;
+  /** what cost them happiness; old troubles fade */ upset?: ParkUpset[];
 }
 export interface ParkPerson {
   id: number; kind: 'visitor' | 'staff'; role: StaffRole | null; look: ParkLook;
@@ -64,10 +70,11 @@ export interface ParkState {
   /** 0..100: happiness, cleanliness, variety; brings visitors */ rating: number;
   /** whole euros; null = all free (tests) */ money: number | null;
   stats: { arrived: number; happyLeft: number; sadLeft: number; rides: number; /** most visitors at one time */ peak: number; /** things sold at the stands */ sold?: number; /** rides on coasters */ coaster?: number };
-  level: { id: number; since: number; result: 'playing' | 'won' | 'lost'; stars: 0 | 1 | 2 | 3 } | null;
+  level: { id: number; since: number; result: 'playing' | 'won' | 'lost'; stars: 0 | 1 | 2 | 3; /** endless game only: the round being played, from 1 */ round?: number; /** endless game only: totals when this round began */ base?: { happy: number; turns: number; sold: number; coaster: number }; /** endless game only: was played without stress for a while */ eased?: true } | null;
   calm: boolean;
   /** goes up whenever paths, attractions or scenery change */ layoutRev: number;
   /** rides the player asked to have repaired, first first */ repairs?: number[];
+  /** powers that have been used */ resting?: Resting;
   /** engine only */ rng?: number;
 }
 
@@ -78,8 +85,11 @@ export type ParkCommand =
   | { type: 'buildAttraction'; what: AttractionType; x: number; z: number; rot: Rot; /** coasters */ track?: string }
   /** the whole track of a coaster, finished or not. New pieces cost, pieces that go give half back; riders get off */
   | { type: 'setTrack'; id: number; track: string }
+  /** to another place, free of charge: it keeps its price, takings, wear and rails. Whoever is on it or in its line gets off */
+  | { type: 'moveAttraction'; id: number; x: number; z: number; rot: Rot }
   | { type: 'removeAttraction'; id: number }
   | { type: 'placeScenery'; what: SceneryType; x: number; z: number; rot: Rot }
+  | { type: 'moveScenery'; id: number; x: number; z: number; rot: Rot }
   | { type: 'removeScenery'; id: number }
   | { type: 'setOpen'; id: number; open: boolean }
   | { type: 'setPrice'; id: number; price: number }
@@ -89,6 +99,8 @@ export type ParkCommand =
   | { type: 'dropStaff'; id: number; x: number; z: number }
   | { type: 'repair'; id: number }
   | { type: 'setCalm'; on: boolean }
+  /** see src/core/powers.ts */
+  | { type: 'power'; what: Power }
   /** buys land: the park grows by one strip on that side (see grown() in paths.ts). For good: undo does not bring the money back */
   | { type: 'expand'; side: GrowSide };
 /** beside, or in front: there the gate moves along and the street becomes part of the park */
@@ -104,7 +116,10 @@ export type ParkEvent =
   | { type: 'paid'; personId: number; id: number; amount: number }
   | { type: 'wages' | 'help'; amount: number }
   | { type: 'smoking' | 'broke' | 'repaired'; id: number }
-  | { type: 'levelWon' | 'levelLost' };
+  | { type: 'levelWon' | 'levelLost' }
+  /** endless game: a new round begins, with a gift for the one just done */
+  | { type: 'round'; round: number; amount: number }
+  | { type: 'power'; what: Power; /** euros */ amount: number };
 
 export interface ParkApi {
   readonly state: ParkState;

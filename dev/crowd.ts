@@ -7,6 +7,7 @@
  *   compare[=clip]   rows of [original SkinnedMesh, near, mid, far, tiny] at one pose; at=seconds, mood=happy|sad, one=look
  *   sim[=rate]       real simulation in the real building, that many patients a minute (default 60); from=seconds to run beforehand
  *   park             the people of the fun park: some carry things, some are dizzy, 48 are on five small stand-in rides (park=norides: nobody)
+ *   wear=party|pirate|wizard|hero|crown   the clothes that points open
  *   still            stop the clock after two seconds
  * window.__crowdBench({ n, quality, view, rounds }) measures with and without people at 1920 x 1080.
  */
@@ -25,6 +26,7 @@ import { seatPose, newPose } from '../src/park/core/motion';
 import { ATTRACTIONS } from '../src/park/core/catalog';
 import type { Carry, RideType } from '../src/park/core/types';
 import { buildBubbles, HOSPITAL_THOUGHTS, PARK_THOUGHTS, type AnyThought } from '../src/render/bubbles';
+import type { Outfit } from '../src/prizes';
 import { P } from '../src/palette';
 import { rng } from '../src/geo';
 
@@ -107,6 +109,7 @@ async function start(): Promise<void> {
   if (world && sim) { world.sync(sim.state); await world.ready; const B = sim.state.map.building; Object.assign(VIEWS.far, { target: [B.x + B.w / 2, 0, B.z + B.d / 2], width: 60, height: 34 }); VIEWS.middle.target = [B.x + 14, 0.5, B.z + 12]; VIEWS.near.target = [B.x + 14, 0.9, B.z + 12]; }
 
   const crowd = await loadCrowd(renderer, PARK ? { looks: PARK_LOOKS } : {}), bubbles = buildBubbles(crowd, THOUGHTS);
+  crowd.outfit = q.get('wear') as Outfit | null;
   scene.add(crowd.group); if (!q.has('nobubbles') && !COMPARE) scene.add(bubbles.group);
   let all: Fake[] = [], people: Body[] = [];
   const populate = (n: number): void => { all = crowdOf(n); people = all.map((f) => f.p); };

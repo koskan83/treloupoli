@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NAME_MAX, allPlays, cleanName, keepName, myPlays, played, readName } from '../src/player.ts';
+import { NAME_MAX, allPeople, allPlays, cleanName, keepName, myPlays, played, readName, seesAll } from '../src/player.ts';
 
 const store = () => { const m = new Map<string, string>(); return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } }; };
 const broken = { getItem: (): string | null => { throw new Error('blocked'); }, setItem: (): void => { throw new Error('blocked'); } };
@@ -18,7 +18,7 @@ test('plays: once per game, pauses and reloads add nothing, the name is never se
   keepName('Μαρία', s);
   played('hospital', '7.1', o); played('hospital', '7.1', o); played('park', '7.1', o); played('hospital', '8.2', o);
   assert.equal(myPlays(s), 3);
-  assert.deepEqual(net.urls.map((u) => new URL(u).pathname), ['/hit/treloupoli/hospital', '/hit/treloupoli/park', '/hit/treloupoli/hospital']);
+  assert.deepEqual(net.urls.map((u) => new URL(u).pathname), ['/hit/treloupoli/hospital', '/hit/treloupoli/people', '/hit/treloupoli/park', '/hit/treloupoli/hospital']);
 });
 test('plays: nothing leaves a test copy, and trouble never reaches the game', async () => {
   const s = store(), net = answers(() => Response.json({ value: 1 }));
@@ -34,4 +34,20 @@ test('plays of everybody: sum of both games, a missing key is zero, a broken ans
   assert.equal(await allPlays(true, answers(() => Response.json({ value: 21 })).get), 42);
   assert.equal(await allPlays(true, answers(() => new Response('', { status: 429 })).get), null);
   assert.equal(await allPlays(true, answers(() => Response.json({ value: '<b>' })).get), null);
+});
+test('plays of everybody are shown only on the device that asked for them', () => {
+  const s = store(); assert.equal(seesAll(null, s), false, 'nobody sees them by default');
+  assert.equal(seesAll('1', s), true); assert.equal(seesAll(null, s), true, 'remembered');
+  assert.equal(seesAll('0', s), false); assert.equal(seesAll(null, s), false);
+  assert.equal(seesAll('1', null), false); assert.equal(seesAll('1', broken), false);
+});
+test('people: a device counts once for ever, and again only if the counter did not take it', async () => {
+  const s = store(), rest = () => new Promise((r) => setTimeout(r, 5)), people = (n: { urls: string[] }) => n.urls.filter((u) => u.endsWith('/people')).length;
+  const bad = answers(() => new Response('', { status: 429 })), good = answers(() => Response.json({ value: 1 }));
+  played('park', '1.0', { store: s, tab: store(), live: true, get: bad.get }); await rest();
+  for (const g of ['2.0', '3.0', '4.0']) { played('park', g, { store: s, tab: store(), live: true, get: good.get }); await rest(); } // a new tab each time
+  assert.equal(people(bad), 1); assert.equal(people(good), 1);
+  played('park', '5.0', { store: broken, tab: store(), live: true, get: good.get }); assert.equal(people(good), 1, 'no storage: not counted');
+  assert.equal(await allPeople(true, answers(() => Response.json({ value: 9 })).get), 9);
+  assert.equal(await allPeople(true, bad.get), null); assert.equal(await allPeople(false, good.get), null);
 });

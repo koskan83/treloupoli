@@ -1,3 +1,5 @@
+import { OUTFITS, type Outfit } from '../prizes';
+import { dress } from '../render/outfits';
 import * as THREE from 'three/webgpu';
 import { mix, output, uniform, vec3, vec4 } from 'three/tsl';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -6,6 +8,7 @@ import type { ItemType, Look, RoomType } from '../core/types';
 import { loadGlb, placeholderCharacter, placeholderProp, prepare } from '../loader';
 import { rbox, vinyl } from '../geo';
 import { P } from '../palette';
+import { wellOf } from '../render/well';
 
 export interface Models {
   /** The item in its own frame: origin = centre of the footprint, front = +Z. Geometry is shared, never dispose it. */
@@ -68,7 +71,7 @@ export function buildModels(props: THREE.Object3D | null): Models {
   };
 }
 
-export type ThumbKey = `item:${ItemType}` | `room:${RoomType}` | `look:${Look}`;
+export type ThumbKey = `item:${ItemType}` | `room:${RoomType}` | `look:${Look}` | `well:${Look}` | `wear:${Outfit}`;
 export const LOOKS: Look[] = ['doctor', 'nurse', 'receptionist', 'handyman', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow', 'patient_nose', 'patient_flower', 'patient_jam', 'patient_ice', 'patient_cloud', 'patient_robot', 'patient_magnet', 'patient_spots', 'patient_bunny', 'vip'];
 type Body = { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
 /** for as long as a model is missing: a plain doll */
@@ -101,7 +104,7 @@ const FACE: Partial<Record<Look, [number, number]>> = {
  * Pictures for the cards, rendered once from the real models on a private little canvas, then the renderer is thrown away.
  * `done` is called as each picture becomes ready.
  */
-export async function renderThumbs(models: Models, bodies: Promise<Partial<Record<Look, Body>>>, done: (k: ThumbKey, url: string) => void, alive: () => boolean): Promise<void> {
+export async function renderThumbs(models: Models, base: string, bodies: Promise<Partial<Record<Look, Body>>>, done: (k: ThumbKey, url: string) => void, alive: () => boolean): Promise<void> {
   const SIZE = 208, canvas = document.createElement('canvas'), flat = document.createElement('canvas');
   canvas.width = canvas.height = flat.width = flat.height = SIZE;
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, alpha: true });
@@ -172,6 +175,24 @@ export async function renderThumbs(models: Models, bodies: Promise<Partial<Recor
       if (idle) { const mixer = new THREE.AnimationMixer(o); mixer.clipAction(idle).play(); mixer.setTime(0.3); }
       const [y, r] = FACE[look] ?? [1.55, 0.92];
       shoot(`look:${look}`, o, 0.35, 0.1, { at: new THREE.Vector3(0, y, 0), r });
+      await breathe();
+    }
+    for (const [i, w] of OUTFITS.entries()) { // the nurse tries on the clothes that points open
+      const b = got.nurse; if (!b || !alive()) break;
+      const o = cloneSkinned(b.scene), idle = b.animations.find((a) => a.name === 'Idle'); dress(o, w, 'nurse', i);
+      if (idle) { const mixer = new THREE.AnimationMixer(o); mixer.clipAction(idle).play(); mixer.setTime(0.3); }
+      shoot(`wear:${w}`, o, 0.35, 0.1, { at: new THREE.Vector3(0, 1.8, 0), r: 1.25 });
+      await breathe();
+    }
+    // the cured, for their card: the healthy twin, or the patient without the symptom
+    for (const look of LOOKS) if (look.startsWith('patient')) {
+      if (!alive()) return;
+      const twin = wellOf(look), g = twin ? await loadGlb(`${base}characters/${twin}.glb`) : null; if (g) prepare(g.scene);
+      const b = g ?? got[look]; if (!b) continue;
+      const o = cloneSkinned(b.scene), idle = b.animations.find((a) => a.name === 'Idle'), ill: THREE.Object3D[] = [];
+      o.traverse((m) => { if (m.name.startsWith('symptom')) ill.push(m); }); for (const m of ill) m.removeFromParent();
+      if (idle) { const mixer = new THREE.AnimationMixer(o); mixer.clipAction(idle).play(); mixer.setTime(0.3); }
+      shoot(`well:${look}`, o, 0.35, 0.1, { at: new THREE.Vector3(0, 1.55, 0), r: 0.95 });
       await breathe();
     }
   } finally {

@@ -1,22 +1,24 @@
 /** Start menu, win and lose cards, goals, first steps, the mark of the park: words and HTML only. State and clicks live in index.ts. */
 import { SCENERY, isRide } from '../core/catalog';
-import { PARK_CHAPTERS, PARK_LEVELS, ridesHere, parkLevelNo, parkLevelOf, parkProgress, type ParkGoal } from '../core/levels';
+import { PARK_CHAPTERS, PARK_ENDLESS, PARK_LEVELS, parkPoints, ridesHere, parkLevelNo, parkLevelOf, parkProgress, type ParkGoal } from '../core/levels';
 import { TICKS_PER_SECOND, type ParkApi, type ParkState } from '../core/types';
 import { I as ALL, stars } from '../../build/icons';
-import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, savesPage, type Page } from '../../build/home';
+import { topScores } from '../../scores';
+import { chapterPath, choice, endlessEnd, endlessPage, endlessRow, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, pointsLine, savesPage, topList, type Page } from '../../build/home';
 import type { SaveDesk } from '../../saves';
 import { meter, pct } from './dom';
 import type { First, Hint } from './hints';
 import { visitors } from './hints';
 import type { Html } from './html';
 import { I, LOGO } from './icons';
+import { nextLine } from '../../build/prizes-ui';
 import { levelOpen, starsOf } from './progress';
 import { euro } from './texts';
 
 const LOCK = ALL.lock, FLAG = ALL.flag;
 
 export type NewPark = `level${number}` | 'free' | 'demo';
-export type Card = 'start' | 'menu' | 'won' | 'lost';
+export type Card = 'start' | 'menu' | 'won' | 'lost' | 'prizes';
 
 /** The level the menu points at when nobody has chosen: the first one not won yet. */
 export const nextLevel = (): number => (PARK_LEVELS.find((l) => !starsOf(l.id) && levelOpen(l.id)) ?? PARK_LEVELS[0]).id;
@@ -28,16 +30,18 @@ export const chapterOf = (id: number): number => Math.max(0, PARK_CHAPTERS.findI
 /** the level to show when a chapter is opened */
 export const firstIn = (chapter: number): number => { const all = PARK_CHAPTERS[chapter]?.levels ?? PARK_CHAPTERS[0].levels; return (all.find((l) => levelOpen(l.id) && !starsOf(l.id)) ?? all[0]).id; };
 /** what a park is called in the menus */
-export const gameName = (s: ParkState): string => { const l = parkLevelOf(s); return l ? `Πίστα ${parkLevelNo(l.id)}: ${l.name}` : 'Ελεύθερο πάρκο'; };
+export const gameName = (s: ParkState): string => { const l = parkLevelOf(s); return l ? (l.id === PARK_ENDLESS ? `Ατελείωτο, γύρος ${s.level!.round}` : `Πίστα ${parkLevelNo(l.id)}: ${l.name}`) : 'Ελεύθερο πάρκο'; };
 export function menuCard({ btn, pic }: Html, o: { page: Page; resume: ParkState | null; pick: number; calm: boolean; desk: SaveDesk; saving: '' | 'busy' | 'saved' | 'full' }): string {
   const l = PARK_LEVELS.find((v) => v.id === o.pick) ?? PARK_LEVELS[0], calmSay = 'Τίποτα δεν χαλάει και κανείς δεν φεύγει στενοχωρημένος';
   const calm = btn('calm', `${I.calm}<span><b>Χωρίς άγχος</b><small>${calmSay}</small></span><i class="bt-switch"></i>`, { cls: 'bt-calm', label: `Χωρίς άγχος. ${calmSay}`, x: ` role="switch" aria-checked="${o.calm}"` });
   if (o.page === 'saves') return savesPage(btn, o.desk, o.saving);
   const face = (v: (typeof PARK_LEVELS)[number]): string => pic(`item:${FACE[v.id]}` as Parameters<typeof pic>[0], 'bt-photo'), won = PARK_LEVELS.filter((v) => starsOf(v.id));
   if (o.page === 'played') return playedPage(btn, won.map((v) => ({ id: v.id, no: parkLevelNo(v.id), name: v.name, pic: face(v), stars: stars(starsOf(v.id)), got: starsOf(v.id) })));
+  if (o.page === 'endless') return endlessPage(btn, { act: `new:level${PARK_ENDLESS}`, how: 'Πόντους παίρνεις για όσους φεύγουν χαρούμενοι, για τις βόλτες και για κάθε γύρο. Τελειώνει μόνο αν πέσει πολύ ο βαθμός του πάρκου!', list: topScores('park'), next: nextLine() });
   if (o.page === 'home') return homePage(btn, { logo: LOGO, title: 'Λούνα Παρκ Τρελούπολης', resume: o.resume && gameName(o.resume), calm, rows: [
     { act: 'page:levels', art: pic('item:carousel'), tint: 'a', name: 'Πίστες', about: `${PARK_LEVELS.reduce((k, v) => k + starsOf(v.id), 0)} από ${PARK_LEVELS.length * 3} αστέρια` },
     ...playedRow(won.length, I.star),
+    endlessRow(pic('item:balloons'), topScores('park')[0]),
     { act: 'page:new', art: pic('item:ferris_wheel'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
     { act: 'page:saves', art: ALL.save, tint: 'c', name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το πάρκο σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό πάρκο' },
   ] });
@@ -67,9 +71,9 @@ export function wonCard({ btn }: Html, s: ParkState, paper: string): string {
     <div class="bt-row">${next ? btn(`next:level${next.id}`, `<span>Επόμενη πίστα</span>${I.next}`, { cls: 'bt-wide bt-go', label: `Επόμενη πίστα: ${next.name}` }) : ''}${btn('resume', `${I.s1}<span>Μείνε εδώ</span>`, { cls: `bt-wide${next ? '' : ' bt-go'}`, label: 'Συνέχισε να παίζεις εδώ' })}${btn('again', `${I.rotate}<span>Παίξε ξανά</span>`, { cls: 'bt-wide' })}${btn('levels', `${FLAG}<span>Πίστες</span>`, { cls: 'bt-wide' })}</div></div>`;
 }
 export const lostCard = ({ btn }: Html, s: ParkState): string => `<div class="bt-panel bt-end" role="dialog" aria-modal="true" aria-label="Δεν πειράζει, πάμε πάλι!"><div class="bt-badge soft">${I.neutral}</div><h2>Δεν πειράζει, πάμε πάλι!</h2>
-  <p>${s.stats.happyLeft > 1 ? `${s.stats.happyLeft} επισκέπτες έφυγαν χαρούμενοι, μπράβο! ` : ''}Κάποιοι όμως βαρέθηκαν ή κουράστηκαν.</p>
+  <p>${s.stats.happyLeft > 1 ? `${s.stats.happyLeft} επισκέπτες έφυγαν χαρούμενοι, μπράβο! ` : ''}Κάποιοι όμως βαρέθηκαν ή κουράστηκαν.</p>${s.level?.round ? endlessEnd(s.level.round, parkPoints(s), nextLine()) : ''}
   <p class="bt-tipline">Μια ιδέα: βάλε ποπ κορν, λεμονάδες και τουαλέτες κοντά στα παιχνίδια, και έναν καθαριστή.</p>
-  <div class="bt-row">${btn('retry', `${I.rotate}<span>Δοκίμασε ξανά</span>`, { cls: 'bt-wide bt-go' })}${btn('menu', `${I.home}<span>Μενού</span>`, { cls: 'bt-wide' })}</div></div>`;
+  <div class="bt-row">${btn('retry', `${I.rotate}<span>Δοκίμασε ξανά</span>`, { cls: 'bt-wide bt-go' })}${btn('menu', `${I.home}<span>Μενού</span>`, { cls: 'bt-wide' })}</div>${s.level?.round ? topList(topScores('park')) : ''}</div>`;
 
 const GOAL: Record<ParkGoal['kind'], { icon: string; text(n: number): string; show(n: number): string }> = {
   happy: { icon: I.happy, text: (n) => `Κάνε ${n} επισκέπτες χαρούμενους`, show: String },
@@ -91,7 +95,7 @@ export function goalsPanel({ btn }: Html, s: ParkState, folded: boolean): string
   const rows = [l.goal].map((g) => { const now = parkProgress(s, g); return { g, now, ok: now >= g.n }; }), done = rows.filter((r) => r.ok).length;
   return `<div class="bt-panel bt-goals">${btn('goals', `${I.flag}<b>${l.name}</b><i class="bt-fold">${I.next}</i>`, { cls: 'bt-foldhead', x: ` aria-expanded="${!folded}"`, label: `Ο στόχος, ${l.name}${done ? ': έγινε' : ''}` })}
     ${folded ? '' : `<ul>${rows.map(({ g, now, ok }) => { const G = GOAL[g.kind], v = Math.round(Math.min(Math.max(now / g.n, 0), 1) * 100);
-      return `<li class="${ok ? 'ok' : ''}">${ok ? `<i class="bt-tick">${I.ok}</i>` : G.icon}<div><p><span>${G.text(g.n)}</span><small>${G.show === euro ? euro(now) : `${now} από ${g.n}`}</small></p><div class="bt-meter good" role="meter" aria-label="${G.text(g.n)}${ok ? ', έγινε' : ''}" aria-valuemin="0" aria-valuemax="${g.n}" aria-valuenow="${Math.min(now, g.n)}"><i style="width:${v}%"></i></div></div></li>`; }).join('')}</ul>${paceLine(l, s.tick - s.level!.since, !!s.calm)}`}</div>`;
+      return `<li class="${ok ? 'ok' : ''}">${ok ? `<i class="bt-tick">${I.ok}</i>` : G.icon}<div><p><span>${G.text(g.n)}</span><small>${G.show === euro ? euro(now) : `${now} από ${g.n}`}</small></p><div class="bt-meter good" role="meter" aria-label="${G.text(g.n)}${ok ? ', έγινε' : ''}" aria-valuemin="0" aria-valuemax="${g.n}" aria-valuenow="${Math.min(now, g.n)}"><i style="width:${v}%"></i></div></div></li>`; }).join('')}</ul>${s.level!.round ? pointsLine(l.intro, parkPoints(s), nextLine()) : paceLine(l, s.tick - s.level!.since, !!s.calm)}`}</div>`;
 }
 export function firstPanel({ btn }: Html, list: First[], folded: boolean): string {
   const next = list.findIndex((v) => !v.ok), done = list.filter((v) => v.ok).length;

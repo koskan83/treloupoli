@@ -68,7 +68,26 @@ export const CHAPTERS: Chapter[] = [
 ];
 /** In the order they are played. */
 export const LEVELS: Level[] = CHAPTERS.flatMap((c) => c.levels);
-export const levelOf = (s: GameState): Level | null => LEVELS.find((l) => l.id === s.level?.id) ?? null;
+/** The endless game: rounds instead of an end, each with its own goal, more patients and more kinds of illness. It is no part of LEVELS: no number, no stars, only a record. */
+export const ENDLESS = 100;
+/** in the order they turn up, one more every round */
+const PARADE: Illness[] = [...ill4, ...ALL_ILLNESSES.filter((i) => !ill4.includes(i))];
+const roundGoal = (r: number): Goal => {
+  if (r % 4 === 2) return { kind: 'look', look: PARADE[(r + 1) % PARADE.length], n: 6 + Math.floor(r / 2) }; // the newest one, as long as there are new ones
+  if (r % 4 === 0) return { kind: 'handled', n: Math.min(4, r / 4) };
+  return { kind: 'cured', n: 10 + 10 * r };
+};
+const makeRound = (r: number): Level => ({ id: ENDLESS, name: `Γύρος ${r}`, intro: r === 1 ? 'Κάθε γύρος φέρνει περισσότερο κόσμο. Ως πού θα φτάσεις;' : '', money: 10000, arrivals: Math.min(26, 6 + r), goal: roundGoal(r), loseAt: 0,
+  rooms: ALL_ROOMS, research: [], illnesses: PARADE.slice(0, r + 2), happenings: r < 3 ? [] : r < 6 ? ['emergency'] : ['emergency', 'epidemic', 'vip'], wear: r > 2, map: bigMap(), stars: [0, 0] });
+let round: Level | null = null, roundNo = 0;
+/** One round of the endless game. Asked for many times a second, so the last one is kept. */
+export const endlessRound = (r: number): Level => { if (!round || roundNo !== r) { round = makeRound(r); roundNo = r; } return round; };
+/** given at the start of round `r` for the one before it */
+export const roundGift = (r: number): number => Math.min(5000, 750 + 250 * r);
+/** Points of the endless game: 10 for everybody cured, 50 for every special moment that went well, and 100, 200, 300 … for the rounds done. */
+export const points = (s: GameState): number => { const r = s.level?.round ?? 1; return 10 * s.stats.cured + 50 * (s.stats.handled ?? 0) + 50 * r * (r - 1); };
+export const findLevel = (id: number | undefined, r = 1): Level | undefined => (id === ENDLESS ? endlessRound(r) : LEVELS.find((l) => l.id === id));
+export const levelOf = (s: GameState): Level | null => findLevel(s.level?.id, s.level?.round) ?? null;
 /** What has to be reached now. Without stress there are no emergencies to win, so patients count instead. */
 export const goalOf = (s: GameState, l: Level): Goal => (s.calm && l.goal.kind === 'handled' ? { kind: 'cured', n: l.goal.n * 20 } : l.goal);
 /** The number the player sees. */
@@ -77,5 +96,5 @@ const stands = (s: GameState, { make }: Need): boolean => (make === 'desk' ? s.d
 const manned = (s: GameState, { make }: Need): boolean => (make === 'desk' ? s.desks.some((d) => d.staffId !== null) : s.rooms.some((r) => r.type === make && r.staffId !== null));
 /** Single steps of a building goal, in order. */
 export const steps = (s: GameState, what: Need[]): { need: Need; person: boolean; ok: boolean }[] => what.flatMap((need) => [{ need, person: false, ok: stands(s, need) }, ...(need.by ? [{ need, person: true, ok: manned(s, need) }] : [])]);
-/** How far a goal is; `now` may pass `n`. */
-export const progress = (s: GameState, g: Goal): number => (g.kind === 'build' ? steps(s, g.what).filter((v) => v.ok).length : g.kind === 'cured' ? s.stats.cured : g.kind === 'money' ? s.money ?? 0 : g.kind === 'look' ? s.stats.byIllness[g.look] ?? 0 : g.kind === 'handled' ? s.stats.handled ?? 0 : g.kind === 'trained' ? s.people.filter((p) => p.kind === 'staff' && p.skill === 3 && p.activity !== 'leaving').length : g.kind === 'research' ? levelOf(s)?.research.filter((t) => s.rooms.some((r) => r.type === t)).length ?? 0 : Math.floor(s.reputation));
+/** How far a goal is; `now` may pass `n`. A round of the endless game counts from its own beginning. */
+export const progress = (s: GameState, g: Goal): number => (g.kind === 'build' ? steps(s, g.what).filter((v) => v.ok).length : g.kind === 'cured' ? s.stats.cured - (s.level?.base?.cured ?? 0) : g.kind === 'money' ? s.money ?? 0 : g.kind === 'look' ? (s.stats.byIllness[g.look] ?? 0) - (s.level?.base?.byIllness[g.look] ?? 0) : g.kind === 'handled' ? (s.stats.handled ?? 0) - (s.level?.base?.handled ?? 0) : g.kind === 'trained' ? s.people.filter((p) => p.kind === 'staff' && p.skill === 3 && p.activity !== 'leaving').length : g.kind === 'research' ? levelOf(s)?.research.filter((t) => s.rooms.some((r) => r.type === t)).length ?? 0 : Math.floor(s.reputation));

@@ -5,7 +5,7 @@ import { meter, pct } from './dom';
 import { hasStaff, worth, type Worth } from './hints';
 import type { Html } from './html';
 import { I } from './icons';
-import { ABOUT, CARRY, MOOD, SCENERY_ABOUT, STAFF_WORDS, doing, euro, feelings, personName, placeName, thinks } from './texts';
+import { ABOUT, CARRY, MOOD, SCENERY_ABOUT, STAFF_WORDS, doing, euro, feelings, personName, placeName, thinks, whyBubble, whySad } from './texts';
 
 export const MAX_PRICE = 40;
 const VERDICT: [Worth, string, string][] = [['cheap', I.fun, 'Φτηνό'], ['fair', I.happy, 'Σωστό'], ['dear', I.sad, 'Ακριβό']];
@@ -45,7 +45,7 @@ export function attractionCard(h: Html, s: ParkState, a: Attraction, o: { cut: b
     ${done ? priceRow(h, s, a) : ''}
     ${ride && done && !s.calm && !o.cut ? condition(h, s, a) : ''}
     ${o.cut || !done ? '' : `<div class="bt-sum pk-sum">${box(I.queue, String(a.queue.length), 'Στην ουρά')}${box(I.people, `${on}/${d.seats}`, ride ? 'Πάνω τώρα' : 'Τώρα')}${box(d.ticket ? I.coin : I.heartful, d.ticket ? euro(a.earned) : String(a.served), d.ticket ? 'Κέρδισε' : 'Πέρασαν')}</div>`}
-    ${btn('kill', `${I.trash}<span>${s.money === null ? 'Αφαίρεση' : `Πούλησε · ${euro(o.back)}`}</span>`, { cls: 'bt-wide bt-warn bt-full', tip: 'Αφαίρεση', key: 'Delete' })}</div>`;
+    ${btn('move', `${I.move}<span>Μετακίνηση</span>`, { cls: 'bt-wide bt-full' })}${btn('kill', `${I.trash}<span>${s.money === null ? 'Αφαίρεση' : `Πούλησε · ${euro(o.back)}`}</span>`, { cls: 'bt-wide bt-warn bt-full', tip: 'Αφαίρεση', key: 'Delete' })}</div>`;
 }
 
 const need = (icon: string, name: string, v: number): string => {
@@ -54,8 +54,8 @@ const need = (icon: string, name: string, v: number): string => {
 };
 const quote = (p: ParkPerson): string => { const t = thinks(p.thought); return t ? `<p class="pk-think">${t}</p>` : ''; };
 export function visitorCard({ btn, pic }: Html, s: ParkState, p: ParkPerson, following: boolean, close: string): string {
-  const v = p.visitor!, m = pct(v.happiness);
-  return `<div class="bt-panel bt-info pk-visitor">${close}<div class="pk-who"><div class="bt-face">${pic(`look:${p.look}`, 'bt-photo')}</div><div><h2>${personName(p)}</h2><p>${doing(p, s)}</p></div></div>${quote(p)}
+  const v = p.visitor!, m = pct(v.happiness), why = whySad(p, s);
+  return `<div class="bt-panel bt-info pk-visitor">${close}<div class="pk-who"><div class="bt-face">${pic(`look:${p.look}`, 'bt-photo')}</div><div><h2>${personName(p)}</h2><p>${doing(p, s)}</p></div></div>${why.length ? whyBubble(why) : quote(p)}
     <div class="bt-mood">${p.mood === 'happy' ? I.happy : p.mood === 'sad' ? I.sad : I.neutral}<div><span>${MOOD[p.mood]}</span>${meter('Διάθεση', m, m > 60 ? 'good' : m > 30 ? 'mid' : 'low')}</div></div>
     <div class="bt-facts pk-needs">${need(I.hungry, 'Πείνα', v.hunger)}${need(I.thirsty, 'Δίψα', v.thirst)}${need(I.toilet, 'Τουαλέτα', v.toilet)}${need(I.tired, 'Κούραση', v.tired)}${need(I.dizzy, 'Ζαλάδα', v.nausea)}</div>
     <p class="pk-line">${I.coin}<span>Έχει <b>${euro(v.money)}</b></span>${I.rides}<span>Βόλτες: <b>${v.rides}</b></span></p>${v.carry ? `<p class="pk-line">${v.carry === 'balloon' ? I.balloon : v.carry === 'lemonade' ? I.thirsty : I.hungry}<span>${CARRY[v.carry]}</span></p>` : ''}
@@ -72,5 +72,5 @@ export function sceneryCard({ btn, pic }: Html, s: ParkState, i: Scenery, back: 
   const full = pct(i.full);
   return `<div class="bt-panel bt-info">${close}<div class="pk-top">${pic(`item:${i.type}`, 'bt-mini')}<h2>${SCENERY[i.type].name}</h2></div><p class="bt-do">${SCENERY_ABOUT[i.type]}</p>
     ${i.type === 'park_bin' ? `<div><small>${full > 80 ? 'Γέμισε! Ο καθαριστής θα τον αδειάσει' : full > 30 ? 'Έχει μέσα σκουπίδια' : 'Έχει χώρο'}</small>${meter('Πόσο γεμάτος είναι', full, full > 80 ? 'low' : full > 50 ? 'mid' : 'good')}</div>` : ''}
-    ${btn('kill', `${I.trash}<span>${s.money === null ? 'Αφαίρεση' : `Πούλησε · ${euro(back)}`}</span>`, { cls: 'bt-wide bt-warn bt-full', tip: 'Αφαίρεση', key: 'Delete' })}</div>`;
+    ${btn('move', `${I.move}<span>Μετακίνηση</span>`, { cls: 'bt-wide bt-full' })}${btn('kill', `${I.trash}<span>${s.money === null ? 'Αφαίρεση' : `Πούλησε · ${euro(back)}`}</span>`, { cls: 'bt-wide bt-warn bt-full', tip: 'Αφαίρεση', key: 'Delete' })}</div>`;
 }

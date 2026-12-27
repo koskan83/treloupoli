@@ -20,6 +20,10 @@ function anything(p: Park, r: (n: number) => number): ParkCommand | null {
   }
   if (pick < 48) { const [x, z] = path(); return { type: 'placeScenery', what: THINGS[r(THINGS.length)], x: x + r(7) - 3, z: z + r(7) - 3, rot: r(4) as Rot }; }
   if (pick < 53) { const [x, z] = path(); return { type: 'removePath', tiles: rect(x, z, 2 + 2 * r(3), 2) }; }
+  if (pick < 55 && (a || s.scenery.length)) { // the same thing somewhere else
+    const [x, z] = path(), i = any(s.scenery), rot = r(4) as Rot; if (i && r(2)) return { type: 'moveScenery', id: i.id, x: x + r(7) - 3, z: z + r(7) - 3, rot };
+    if (a) { const q = ATTRACTIONS[a.type], [w, d] = footprint(q.w, q.d, rot); return { type: 'moveAttraction', id: a.id, rot, ...(r(3) ? { x: x - (rot === 1 ? w : 0), z: z - (rot === 0 ? d : 0) } : { x: a.x + 2 * r(5) - 4, z: a.z + 2 * r(5) - 4 }) }; }
+  }
   if (pick < 57 && s.attractions.length > 3) return { type: 'removeAttraction', id: a!.id };
   if (pick < 62 && s.scenery.length) return { type: 'removeScenery', id: any(s.scenery)!.id };
   if (pick < 67 && a) return { type: 'setOpen', id: a.id, open: r(4) > 0 };

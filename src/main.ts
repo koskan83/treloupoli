@@ -1,6 +1,6 @@
 /**
  * The hospital (hospital.html): joins simulation, world, crowd and building tools.
- * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level<id>|free|demo (ids in core/levels.ts)  #levels|#saves (opens the menu there)  ?crowd=200 (speed test)
+ * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level<id>|free|demo (ids in core/levels.ts, level100 = endless)  #levels|#saves|#endless (opens the menu there)  ?crowd=200 (speed test)
  */
 import * as THREE from 'three/webgpu';
 import './ui.css';
@@ -11,7 +11,7 @@ import { SHADOW, buildGovernor, startQuality, tooSoon } from './device';
 import { loadGlb } from './loader';
 import { createSim, demoLayout, loadSim } from './core/index';
 import { ROOMS, START_MONEY } from './core/catalog';
-import { LEVELS, bigMap, levelOf } from './core/levels';
+import { bigMap, findLevel, levelOf } from './core/levels';
 import { played } from './player';
 import { HOSPITAL as SAVE, buildDesk, goKey } from './saves';
 import { gameName } from './build/screens';
@@ -19,9 +19,11 @@ import { pageIn } from './build/home';
 import { TICKS_PER_SECOND, type SimApi } from './core/types';
 import { buildWorld } from './render/world';
 import { loadCrowd } from './render/crowd';
+import { addPrizes } from './render/prize-models';
+import { wearing } from './prizes';
 import { buildBubbles } from './render/bubbles';
 import { buildTools, type NewGame, type Speed } from './build/index';
-import { calmWanted } from './build/progress';
+import { calmWanted, noteScore } from './build/progress';
 import { euro } from './build/texts';
 import { audio } from './audio/engine';
 import { HospitalSound } from './audio/hospital';
@@ -36,7 +38,7 @@ const wanted = (['high', 'medium', 'low'] as const).find((v) => v === q.get('q')
 const crowdTest = Math.min(Number(q.get('crowd')) || 0, 400);
 
 /** 'level3' -> 3; 0 = not a level that exists */
-const levelIn = (kind: string): number => { const n = Number(/^level(\d+)$/.exec(kind)?.[1] ?? 0); return LEVELS.some((l) => l.id === n) ? n : 0; };
+const levelIn = (kind: string): number => { const n = Number(/^level(\d+)$/.exec(kind)?.[1] ?? 0); return findLevel(n) ? n : 0; };
 function makeGame(kind: NewGame): SimApi {
   const seed = Date.now() & 0x7fffffff;
   const level = levelIn(kind);
@@ -96,7 +98,7 @@ async function start(): Promise<void> {
   const evening = q.has('evening') || !!levelOf(state)?.evening;
   light.setEvening(evening, true);
   const rig = buildCamera(canvas, { yaw: null });
-  const [props, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/props.glb'), loadCrowd(renderer), startQuality()]);
+  const [props, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/props.glb'), loadCrowd(renderer), startQuality()]); addPrizes(props, 'hospital'); crowd.outfit = wearing('hospital');
   const world = buildWorld(scene, props, { light, rig });
   world.setOpenCorridor(true); // people queue there, so walls in front of a corridor drop too
   world.sync(state);
@@ -132,7 +134,7 @@ async function start(): Promise<void> {
     if (crowdTest || backdrop) return;
     try {
       if (localStorage.getItem(`${SAVE}.owner`) !== me) return;
-      localStorage.setItem(SAVE, sim.save()); desk.noted();
+      localStorage.setItem(SAVE, sim.save()); desk.noted(); noteScore(state);
     } catch (e) { console.warn('[save]', e); }
   };
   let leaving = false, wonAt = state.level?.result === 'won' ? state.tick : 0;
@@ -157,7 +159,7 @@ async function start(): Promise<void> {
     headOf: (id, out) => crowd.headOf(id, out),
     hide: (ref) => world.setGhostHidden(ref?.item ?? ref?.room ?? null),
     setSpeed: (v) => { speed = v; if (v) { place.menu = false; count(); } }, // time runs again: the start menu is gone
-    setEvening: (on) => light.setEvening(on),
+    setEvening: (on) => light.setEvening(on), dress: (o) => { crowd.outfit = o; },
     focus: (x, z) => rig.focus(x, z),
     newGame: (kind) => {
       const to = new URLSearchParams(kept());

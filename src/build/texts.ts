@@ -1,5 +1,5 @@
-import { ITEMS, ROOMS, roomPrice } from '../core/catalog';
-import type { Check, GameState, Illness, ItemType, Look, Person, RoomType, StaffRole } from '../core/types';
+import { ITEMS, ROOMS, roomPrice, worst } from '../core/catalog';
+import type { Check, GameState, Illness, ItemType, Look, Person, RoomType, StaffRole, Upset, Why } from '../core/types';
 
 /** All words of the building tools. Short, friendly, for a child of 8 and a parent. */
 export const ROOM_ABOUT: Record<RoomType, string> = {
@@ -68,6 +68,34 @@ export const STAGE: Record<NonNullable<Person['stage']>, string> = {
 export const VISIT: [NonNullable<Person['stage']>, string][] = [['register', 'Ρεσεψιόν'], ['diagnose', 'Ιατρείο'], ['treat', 'Θεραπεία']];
 export const about = (l: Look): string => (l in BOOK ? `Έχει ${BOOK[l as Illness].name.toLowerCase()}` : l === 'vip' ? 'Σπουδαίος επισκέπτης' : STAFF[l as StaffRole]?.name ?? '');
 export const MOOD = { happy: 'Χαρούμενη διάθεση', neutral: 'Μια χαρά', sad: 'Βαριέται και στενοχωριέται' } as const;
+
+const place = (at: Upset['at']): string => (!at ? '' : `: ${at === 'desk' ? ITEMS.reception_desk.name : ROOMS[at].name}`);
+const WHY: Record<Why, (at: Upset['at']) => string> = {
+  noDesk: () => 'Δεν βρήκα ρεσεψιόν για να γραφτώ.',
+  noRoom: (at) => `Δεν βρήκα το δωμάτιο που χρειάζομαι${place(at)}.`,
+  noStaff: (at) => (at === 'desk' ? 'Στη ρεσεψιόν δεν ήταν κανείς να με γράψει.' : `Περίμενα και δεν ήταν κανείς εκεί να με δει${place(at)}.`),
+  broken: (at) => `Χάλασε το μηχάνημα και περίμενα να φτιαχτεί${place(at)}.`,
+  smoke: (at) => `Το μηχάνημα έβγαζε καπνούς${place(at)}.`,
+  queue: (at) => `Περίμενα πάρα πολύ στην ουρά${place(at)}.`,
+  noSeat: () => 'Δεν βρήκα καρέκλα να καθίσω.',
+  noToilet: () => 'Ήθελα τουαλέτα και δεν υπήρχε πουθενά.',
+  toiletFull: () => 'Ήθελα τουαλέτα και ήταν όλες πιασμένες.',
+};
+/** the vip only looks around */
+const SEEN: Partial<typeof WHY> = {
+  noStaff: (at) => `Ο κόσμος περίμενε και δεν ήταν κανείς εκεί${place(at)}.`,
+  broken: (at) => `Είδα ένα χαλασμένο μηχάνημα${place(at)}.`,
+  queue: (at) => `Είδα μια τεράστια ουρά${place(at)}.`,
+};
+/** what an unhappy person says when you tap them */
+export const whyBubble = (l: string[]): string => (l.length ? `<div class="bt-gripe">${l.map((t) => `<p>${t}</p>`).join('')}</div>` : '');
+/** In their own words: why somebody is unhappy. Nothing for everybody else. */
+export function whySad(p: Person, s: GameState): string[] {
+  if (p.mood !== 'sad') return [];
+  if (p.kind === 'staff') return p.activity === 'leaving' ? [] : ['Κουράστηκα πολύ!', s.rooms.some((r) => r.type === 'staffroom') ? 'Θέλω να ξεκουραστώ λίγο.' : 'Δεν υπάρχει δωμάτιο για να ξεκουραστώ.'];
+  const l = worst(p.upset).map((u) => ((p.kind === 'vip' && SEEN[u.why]) || WHY[u.why])(u.at));
+  return l.length ? l : [p.kind === 'vip' ? 'Δεν πρόλαβα να δω το νοσοκομείο.' : 'Περίμενα πάρα πολύ.'];
+}
 
 export function doing(p: Person, s: GameState): string {
   const r = s.rooms.find((v) => v.id === p.roomId), room = r ? ROOMS[r.type].name : p.deskId != null ? ITEMS.reception_desk.name : null;

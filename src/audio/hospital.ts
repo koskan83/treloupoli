@@ -39,6 +39,7 @@ export class HospitalSound extends Place {
       case 'broke': this.tell('bang', middle(byId(s.rooms, e.roomId))); break;
       case 'repaired': this.tell('fixed', middle(byId(s.rooms, e.roomId))); break;
       case 'researched': this.tell('idea'); break;
+      case 'round': case 'power': this.tell('cheer'); break;
       case 'trained': this.tell('cheer', byId(s.people, e.personId)); break;
       case 'happening': this.tell(e.what === 'won' ? 'cheer' : e.what === 'lost' ? 'sad' : e.what === 'started' && e.kind === 'emergency' ? 'chime' : HAPPENING[e.kind]); break; // an emergency has blown its horn when it was offered
     }

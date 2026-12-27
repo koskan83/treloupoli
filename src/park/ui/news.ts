@@ -13,6 +13,7 @@ export function buildNews(st: () => ParkState, toast: Toast): (e: ParkEvent) => 
     switch (e.type) {
       case 'wages': toast(`Πλήρωσες μισθούς: ${euro(e.amount)}`, I.staff, '', { key: 'wages', cool: 90 }); break;
       case 'help': toast(`Ο δήμαρχος σου έστειλε δώρο ${euro(e.amount)} για να συνεχίσεις!`, I.coin, 'good'); break;
+      case 'round': toast(`Γύρος ${e.round}!${e.amount ? ` Δώρο ${euro(e.amount)}.` : ''} Έρχεται κι άλλος κόσμος`, I.star, 'good'); break;
       case 'smoking': if (!hasStaff(s, 'mechanic')) toast(`Καπνίζει: ${name(e.id)}. Ένας μηχανικός θα το έφτιαχνε!`, I.smoke, 'warn', { go: 'hands', key: 'smoking', cool: 60 }); break;
       case 'broke': toast(`Σταμάτησε: ${name(e.id)}. ${hasStaff(s, 'mechanic') ? 'Όλοι κατέβηκαν με ασφάλεια' : 'Πάρε έναν μηχανικό να το φτιάξει!'}`, I.smoke, 'bad', { go: hasStaff(s, 'mechanic') ? `see:${e.id}` : 'hands', key: `broke${e.id}`, cool: 10 }); break;
       case 'repaired': toast(`Σαν καινούριο: ${name(e.id)}`, I.wrench, 'good', { key: `fix${e.id}`, cool: 30 }); break;

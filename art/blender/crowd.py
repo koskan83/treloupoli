@@ -23,12 +23,13 @@ TMP = os.path.join(ROOT, '.tmp/crowd')
 STAFF, OLD = ['doctor', 'nurse', 'receptionist'], ['patient_balloon', 'patient_spaghetti', 'patient_rainbow']
 NAMES = STAFF + OLD + ['patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip']
 PARK = ['visitor_boy', 'visitor_girl', 'visitor_dad', 'visitor_grandma', 'cleaner', 'mascot']; NAMES += PARK
+WELL = ['well_balloon', 'well_spaghetti', 'well_rainbow', 'well_ice', 'well_robot', 'well_spots', 'well_jam']; NAMES += WELL
 LEVELS = ('mid', 'far', 'tiny')              # seen up to about 420, 190 and 95 pixels high
 #                 body mid, far, tiny | symptom mid, far, tiny
 TRIS = dict(doctor=(4600, 1500, 480), nurse=(4200, 1300, 420), receptionist=(4600, 1450, 480), patient_balloon=(4200, 1300, 420), patient_spaghetti=(5600, 1800, 560), patient_rainbow=(4200, 1250, 420),
             patient_ice=(4000, 1200, 440, 700, 260, 90), patient_robot=(4600, 1500, 480), patient_flower=(3900, 1150, 380, 2600, 900, 220), patient_bunny=(3900, 1150, 380, 1000, 330, 110), patient_spots=(4600, 1400, 440),
             patient_nose=(4000, 1200, 390, 260, 110, 44), patient_magnet=(3900, 1150, 380, 1300, 420, 130), patient_cloud=(4200, 1250, 400, 700, 260, 90), patient_jam=(4000, 1200, 380, 1500, 500, 150), handyman=(4800, 1500, 460), vip=(4700, 1500, 460),
-            visitor_boy=(4000, 1200, 390), visitor_girl=(4100, 1250, 400), visitor_dad=(4300, 1300, 410), visitor_grandma=(4300, 1300, 420), cleaner=(4400, 1350, 430), mascot=(4000, 1200, 400))
+            visitor_boy=(4000, 1200, 390), visitor_girl=(4100, 1250, 400), visitor_dad=(4300, 1300, 410), visitor_grandma=(4300, 1300, 420), cleaner=(4400, 1350, 430), mascot=(4000, 1200, 400), **{n: (4200, 1300, 420) for n in WELL})
 VOXEL = dict(mid=.015, far=.02, tiny=.026)
 KIND = dict(plain=0., tint=.5, gloss=1., skin=1.5, hair=2., cloth=2.5)     # kind of surface per vertex; tint, skin, hair and cloth = multiplied by the person's own colours
 ALPHA = np.array([0, .5, 0, 2 / 3, 1, 1 / 3])     # 1 - alpha in the picture, by twice the kind. In the park plain, cloth, skin and hair lie in the order in which they meet on a body
@@ -40,7 +41,7 @@ FACE_BOX = (-.43, 1.27, .43, 2.0)            # x0 y0 x1 y1 of the painted face, 
 def lin(h):
     c = np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)]) / 255
     return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
-GOWN = dict(patient_balloon=lin('BDE3FA'), patient_spaghetti=lin('BFEBDD'))
+GOWN = dict(patient_balloon=lin('BDE3FA'), patient_spaghetti=lin('BFEBDD'), well_balloon=lin('BDE3FA'), well_spaghetti=lin('BFEBDD'))
 GLASSES = dict(doctor=lin('1F6F78'), visitor_grandma=lin('8566C9'))
 
 # ------------------------------------------------------------------ glb in

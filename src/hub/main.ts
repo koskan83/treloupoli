@@ -11,10 +11,13 @@ import { LEVELS } from '../core/levels';
 import { PARK_LEVELS } from '../park/core/levels';
 import { LOGO as PARK_LOGO } from '../park/ui/icons';
 import { starsOf as parkStars } from '../park/ui/progress';
-import { NAME_MAX, allPlays, keepName, myPlays, readName } from '../player';
+import { NAME_MAX, allPeople, allPlays, keepName, myPlays, readName, seesAll } from '../player';
 import { HOSPITAL, PARK, buildShelf, goKey, readLast } from '../saves';
 
 const q = new URLSearchParams(location.search);
+if (q.has('metritis')) { // remembered on this device, and gone from the address so that it is not passed on with a shared link
+  seesAll(q.get('metritis')); q.delete('metritis'); history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash);
+}
 interface Game { id: string; key: string; page: string; name: string; about: string; logo: string; pic: string; levels: { id: number }[]; stars(id: number): number }
 const GAMES: Game[] = [
   { id: 'hospital', key: HOSPITAL, page: 'hospital.html', name: 'Νοσοκομείο', about: 'Χτίσε δωμάτια και γιάτρεψε τις πιο αστείες αρρώστιες', logo: HOSPITAL_LOGO, pic: 'menu/hospital.jpg', levels: LEVELS, stars: hospitalStars },
@@ -45,14 +48,14 @@ function show(): void {
   showMute(); showWho();
 }
 const times = (n: number): string => (n === 1 ? '1 φορά' : `${n.toLocaleString('el-GR')} φορές`);
-let everybody: number | null = null;
-/** the name (a press changes it) and how often the game was played: by everybody, and on this device */
+let everybody: number | null = null, people: number | null = null;
+/** the name (a press changes it) and how often the game was played: on this device, and by everybody (only for the owner, see seesAll) */
 function showWho(): void {
   const name = readName(), b = document.getElementById('name')!, mine = myPlays();
   b.innerHTML = `${FACE}<b>${name ? esc(name) : 'Γράψε όνομα'}</b>`; b.setAttribute('aria-label', name ? `Παίζει: ${name}. Άλλαξε όνομα` : 'Γράψε το όνομά σου');
-  document.getElementById('plays')!.textContent = [everybody ? `Παίχτηκε ${times(everybody)}` : '', mine ? `Εσύ έπαιξες ${times(mine)}` : ''].filter(Boolean).join(' · ');
+  document.getElementById('plays')!.textContent = [people === null ? '' : `Έπαιξαν ${people === 1 ? '1 άτομο' : `${people.toLocaleString('el-GR')} άτομα`}`, everybody ? `Παίχτηκε ${times(everybody)}` : '', mine ? `Εσύ έπαιξες ${times(mine)}` : ''].filter(Boolean).join(' · ');
 }
-const countPlays = (): void => { void allPlays().then((n) => { if (n !== null) { everybody = n; showWho(); } }); };
+const countPlays = (): void => { if (seesAll()) void Promise.all([allPeople(), allPlays()]).then(([p, n]) => { people = p ?? people; everybody = n ?? everybody; showWho(); }); };
 function askName(): void {
   const d = document.createElement('dialog'); d.id = 'ask'; d.setAttribute('aria-labelledby', 'asks');
   d.innerHTML = `<form method="dialog">${FACE}<h2 id="asks">Πώς σε λένε;</h2><input name="who" maxlength="${NAME_MAX}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Το όνομά σου" aria-labelledby="asks" autofocus><button class="go" value="ok">Πάμε!</button><button class="skip" value="skip" formnovalidate>Χωρίς όνομα</button></form>`;

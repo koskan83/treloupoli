@@ -1,8 +1,9 @@
 /** All words of the park. Short and friendly, for a child of 8 and a parent. */
 import { I } from './icons';
-import { ATTRACTIONS } from '../core/catalog';
-import type { Attraction, AttractionType, Carry, ParkCheck, ParkLook, ParkPerson, ParkProblem, ParkState, ParkThought, SceneryType, StaffRole } from '../core/types';
-export { euro } from '../../build/texts';
+import { ATTRACTIONS, SAD_LEAVE } from '../core/catalog';
+import { worst } from '../../core/catalog';
+import type { Attraction, AttractionType, Carry, ParkCheck, ParkLook, ParkPerson, ParkProblem, ParkState, ParkThought, ParkWhy, SceneryType, StaffRole } from '../core/types';
+export { euro, whyBubble } from '../../build/texts';
 
 export const ABOUT: Record<AttractionType, string> = {
   carousel: 'Αλογάκια που ανεβοκατεβαίνουν. Αρέσει σε όλους.',
@@ -19,7 +20,7 @@ export const ABOUT: Record<AttractionType, string> = {
 };
 export const SCENERY_ABOUT: Record<SceneryType, string> = {
   park_bench: 'Για όσους κουράστηκαν.', park_bin: 'Για να μένει καθαρό το πάρκο.', park_lamp: 'Ανάβει το βράδυ.', flower_bed: 'Ομορφαίνει το πάρκο.',
-  park_tree: 'Λίγη δροσιά και σκιά.', fountain: 'Όλοι σταματούν να το δουν!', topiary: 'Ένα ελεφαντάκι από φύλλα.', flag_pole: 'Κυματίζει χαρούμενα.',
+  park_tree: 'Λίγη δροσιά και σκιά.', fountain: 'Όλοι σταματούν να το δουν!', topiary: 'Ένα ελεφαντάκι από φύλλα.', flag_pole: 'Κυματίζει χαρούμενα.', rainbow: 'Λάμπει ακόμα κι όταν δεν βρέχει!', rocket: 'Έτοιμος για το φεγγάρι!', color_fountain: 'Νερά σε όλα τα χρώματα!', gold_duck: 'Κουάκ! Το πιο σπουδαίο παπάκι.',
 };
 export const STAFF_WORDS: Record<StaffRole, { about: string; look: ParkLook; one: string }> = {
   cleaner: { about: 'Μαζεύει σκουπίδια και αδειάζει κάδους.', look: 'cleaner', one: 'έναν καθαριστή' },
@@ -50,6 +51,31 @@ const THINKS: Partial<Record<ParkThought, string>> = {
   balloon: 'Θέλω ένα μπαλόνι!', broom: 'Ώρα για σκούπισμα!', home: 'Ώρα για το σπίτι.', scared: 'Αυτό είναι πολύ τρομακτικό για μένα.', bored: 'Βαριέμαι λίγο.',
 };
 export const thinks = (t: ParkThought | null): string | null => (!t ? null : THINKS[t] ?? (t in ATTRACTIONS ? `Θέλω να πάω εκεί: ${ATTRACTIONS[t as AttractionType].name}!` : null));
+const WHY_SAD: Record<ParkWhy, (at: string) => string> = {
+  dear: (at) => `Ήταν πολύ ακριβό${at}.`,
+  nothing: () => 'Δεν βρήκα κάτι που να μου αρέσει.',
+  full: () => 'Όπου κι αν πήγα, οι ουρές ήταν γεμάτες.',
+  wait: (at) => `Περίμενα πάρα πολύ στην ουρά${at}.`,
+  broken: (at) => `Χάλασε την ώρα που περίμενα${at}.`,
+  shut: (at) => `Έκλεισε την ώρα που περίμενα${at}.`,
+  hungry: () => 'Πείνασα πολύ και δεν έφαγα τίποτα.',
+  thirsty: () => 'Δίψασα πολύ και δεν ήπια τίποτα.',
+  toilet: () => 'Ήθελα τουαλέτα και δεν πρόλαβα να πάω.',
+  tired: () => 'Κουράστηκα πολύ και δεν ξεκουράστηκα.',
+  dizzy: () => 'Ζαλίστηκα πολύ!',
+  litter: () => 'Είδα πολλά σκουπίδια στα μονοπάτια.',
+};
+/** In their own words: why a visitor is unhappy, or goes home so. Nothing for everybody else. */
+export function whySad(p: ParkPerson, s: ParkState): string[] {
+  const v = p.visitor;
+  if (!v || (p.mood !== 'sad' && !(p.activity === 'leaving' && v.happiness < SAD_LEAVE && !s.calm))) return [];
+  if (p.activity === 'dizzy' || v.nausea > 0.6) return [WHY_SAD.dizzy('')];
+  // prices count together, under the name of the place that hurt most
+  const all = v.upset ?? [], dear = all.filter((u) => u.why === 'dear').sort((a, b) => b.much - a.much), tooDear = (need: 'hunger' | 'thirst') => dear.some((u) => u.at && ATTRACTIONS[u.at].need === need);
+  const list = all.filter((u) => u.why !== 'dear').concat(dear.length ? [{ ...dear[0], much: dear.reduce((n, u) => n + u.much, 0) }] : []);
+  const l = worst(list).map((u) => (u.why === 'hungry' && tooDear('hunger') ? 'Πείνασα, αλλά το φαγητό ήταν πολύ ακριβό.' : u.why === 'thirsty' && tooDear('thirst') ? 'Δίψασα, αλλά η λεμονάδα ήταν πολύ ακριβή.' : WHY_SAD[u.why](u.at ? `: ${ATTRACTIONS[u.at].name}` : '')));
+  return l.length ? l : ['Δεν πέρασα και τόσο καλά.'];
+}
 export function doing(p: ParkPerson, s: ParkState): string {
   const a = s.attractions.find((v) => v.id === p.attractionId), at = a ? placeName(s, a) : '';
   switch (p.activity) {

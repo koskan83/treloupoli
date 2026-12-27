@@ -1,6 +1,6 @@
 /**
  * The fun park: joins simulation, world, crowd and menus, as src/main.ts does for the hospital.
- * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?new=level1|free|demo  #levels|#saves (opens the menu there)  ?crowd=200 (speed test, saves nothing)
+ * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?new=level1|free|demo (level100 = endless)  #levels|#saves|#endless (opens the menu there)  ?crowd=200 (speed test, saves nothing)
  */
 import * as THREE from 'three/webgpu';
 import '../ui.css';
@@ -10,9 +10,11 @@ import { buildPipeline, type Quality } from '../pipeline';
 import { SHADOW, buildGovernor, startQuality, tooSoon } from '../device';
 import { loadGlb } from '../loader';
 import { PARK_LOOKS, loadCrowd } from '../render/crowd';
+import { addPrizes } from '../render/prize-models';
+import { wearing } from '../prizes';
 import { PARK_THOUGHTS, buildBubbles } from '../render/bubbles';
 import { createPark, demoPark, fillPark, loadPark } from './core/index';
-import { PARK_LEVELS, parkLevelOf } from './core/levels';
+import { findParkLevel, parkLevelOf } from './core/levels';
 import { played } from '../player';
 import { PARK as SAVE, buildDesk, goKey } from '../saves';
 import { pageIn } from '../build/home';
@@ -21,7 +23,7 @@ import { euro } from './ui/texts';
 import { TICKS_PER_SECOND, type ParkApi } from './core/types';
 import { buildPark } from './render/world';
 import { buildParkTools, type NewPark, type Speed } from './ui/index';
-import { calmWanted } from './ui/progress';
+import { calmWanted, noteScore } from './ui/progress';
 import { audio } from '../audio/engine';
 import { ParkSound } from '../audio/park';
 import type { Audio } from '../audio/types';
@@ -35,7 +37,7 @@ const wanted = (['high', 'medium', 'low'] as const).find((v) => v === q.get('q')
 const crowdTest = Math.min(Number(q.get('crowd')) || 0, 500);
 
 /** 'level1' -> 1; 0 = not a level that exists */
-const levelIn = (kind: string): number => { const n = Number(/^level(\d+)$/.exec(kind)?.[1] ?? 0); return PARK_LEVELS.some((l) => l.id === n) ? n : 0; };
+const levelIn = (kind: string): number => { const n = Number(/^level(\d+)$/.exec(kind)?.[1] ?? 0); return findParkLevel(n) ? n : 0; };
 function makePark(kind: NewPark): ParkApi {
   const seed = Date.now() & 0x7fffffff, level = levelIn(kind);
   let sim = level ? createPark({ seed, level }) : createPark({ seed });
@@ -82,7 +84,7 @@ async function start(): Promise<void> {
   const evening = q.has('evening') || !!parkLevelOf(state)?.evening;
   light.setEvening(evening, true);
   const rig = buildCamera(canvas, { yaw: null });
-  const [models, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/park.glb'), loadCrowd(renderer, { looks: PARK_LOOKS }), startQuality()]);
+  const [models, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/park.glb'), loadCrowd(renderer, { looks: PARK_LOOKS }), startQuality()]); addPrizes(models, 'park'); crowd.outfit = wearing('park');
   const world = buildPark(scene, models, { light, rig });
   world.sync(state);
   await world.ready;
@@ -104,7 +106,7 @@ async function start(): Promise<void> {
   const pickItem = (x: number, y: number): number | null => world.idAt(aim(x, y));
 
   // ---- menus and building tools
-  let speed: Speed = 1, leaving = false, riding: number | null = null;
+  let speed: Speed = 1, leaving = false, riding: number | null = null, /** in the hand, on its way to another place */ carried: number | null = null;
   const place = new ParkSound(audio(), () => performance.now() / 1000);
   /** eyes in the front car: they look at the rails ahead and turn a little softer than the car */
   const eye = new THREE.Vector3(), ahead = new THREE.Vector3(), upward = new THREE.Vector3(), turn = new THREE.Matrix4(), want = new THREE.Quaternion(), gaze = new THREE.Quaternion();
@@ -123,7 +125,7 @@ async function start(): Promise<void> {
   addEventListener('keydown', claim, true);
   const save = (): void => {
     if (crowdTest || backdrop || leaving) return;
-    try { if (localStorage.getItem(`${SAVE}.owner`) === me) { localStorage.setItem(SAVE, sim.save()); desk.noted(); } } catch (e) { console.warn('[save]', e); }
+    try { if (localStorage.getItem(`${SAVE}.owner`) === me) { localStorage.setItem(SAVE, sim.save()); desk.noted(); noteScore(state); } } catch (e) { console.warn('[save]', e); }
   };
   /** the address without what belonged to this park only */
   const kept = (): string => { const to = new URLSearchParams(q); for (const k of ['new', 'crowd']) to.delete(k); return to.size ? `?${to}` : ''; };
@@ -144,11 +146,12 @@ async function start(): Promise<void> {
     sim, desk, openPage: opened, scene, camera: rig.camera, canvas, groundAt, pickPerson, pickItem,
     model: (w) => world.model(w), trackModel: (t, id, from) => world.trackModel(t, id, from), draft: (id, t, time) => world.draft(id, t, time),
     ride: (id) => { riding = place.riding = id; canvas.style.pointerEvents = id === null ? '' : 'none'; if (id === null) { rig.camera.fov = 20; rig.update(0); } }, rideTime: (id) => world.rideTime(id),
+    hide: (id) => { carried = id; world.setHidden(id); },
     look: (x, z, size) => rig.goTo({ target: [x, 0, z], width: size, height: size * 0.62, yaw: rig.view.yaw, pitch: rig.view.pitch }),
     setCameraDragEnabled: (on) => rig.setDragEnabled(on),
     headOf: (id, out) => crowd.headOf(id, out),
     setSpeed: (v) => { speed = v; if (v) { place.menu = false; count(); } }, // time runs again: the start menu is gone
-    setEvening: (on) => light.setEvening(on),
+    setEvening: (on) => light.setEvening(on), dress: (o) => { crowd.outfit = o; },
     focus: (x, z) => rig.focus(x, z),
     newGame: (kind) => {
       const to = new URLSearchParams(kept());
@@ -203,8 +206,9 @@ async function start(): Promise<void> {
     world.sync(state);
     world.update(real, dt, rig.camera, light.glow, light.evening, alpha);
     eyes(dt); // the train has just moved
-    crowd.sync(state.people, alpha, t, sdt, rig.camera, world.poseOf); // after world.update: riders sit exactly where the ride is drawn
-    bubbles.sync(state.people, t, sdt, rig.camera);
+    const people = carried === null ? state.people : state.people.filter((p) => p.seat === null || p.attractionId !== carried);
+    crowd.sync(people, alpha, t, sdt, rig.camera, world.poseOf); // after world.update: riders sit exactly where the ride is drawn
+    bubbles.sync(people, t, sdt, rig.camera);
     tools.update(real, dt);
     place.update(state, rig.view, rig.camera.fov, rig.camera.aspect, speed, light.evening);
     if (pipe.quality === 'high' || (n++ & 1) === 0) light.key.shadow.needsUpdate = true;

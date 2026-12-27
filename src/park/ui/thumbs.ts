@@ -1,4 +1,6 @@
 /** Pictures for the cards: every model once, on a private little canvas that is thrown away afterwards. */
+import { OUTFITS } from '../../prizes';
+import { dress } from '../../render/outfits';
 import * as THREE from 'three/webgpu';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { loadGlb, placeholderCharacter, prepare } from '../../loader';
@@ -55,6 +57,12 @@ export async function renderThumbs(model: (w: What) => THREE.Object3D, base: str
       if (idle) { const mixer = new THREE.AnimationMixer(o); mixer.clipAction(idle).play(); mixer.setTime(0.3); }
       shoot(`look:${LOOKS[i]}`, o, 0.35, 0.1, LOOKS[i] === 'mascot' ? { y: 1.65, r: 1.1 } : { y: 1.55, r: 0.95 });
       await breathe();
+    }
+    const girl = await bodies[LOOKS.indexOf('visitor_girl')];
+    if (girl) for (const [i, w] of OUTFITS.entries()) { // the clothes that points open
+      const o = cloneSkinned(girl.scene), idle = girl.animations.find((a) => a.name === 'Idle'); dress(o, w, 'visitor_girl', i);
+      if (idle) { const mixer = new THREE.AnimationMixer(o); mixer.clipAction(idle).play(); mixer.setTime(0.3); }
+      shoot(`wear:${w}`, o, 0.35, 0.1, { y: 1.8, r: 1.25 }); await breathe();
     }
   } finally {
     for (const m of trash) m.dispose();

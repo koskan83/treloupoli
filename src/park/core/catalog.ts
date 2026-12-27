@@ -1,6 +1,9 @@
 import type { AttractionType, ParkThought, Rot, SceneryType, StaffRole } from './types.ts';
 import { COASTER_SEATS, isReady, layoutOf } from './coaster.ts';
 
+/** whoever goes home less happy than this counts as sad */
+export const SAD_LEAVE = 0.45;
+
 export interface AttractionDef {
   name: string; kind: 'ride' | 'shop'; /** euros */ price: number; /** suggested price of a ticket or thing */ ticket: number;
   /** footprint in cells at rot 0, front = +Z; always whole tiles */ w: number; d: number;
@@ -35,6 +38,11 @@ export const SCENERY: Record<SceneryType, SceneryDef> = {
   fountain: { name: 'Σιντριβάνι', price: 600, w: 6, d: 6, onPath: false, beauty: 1, sit: [] },
   topiary: { name: 'Θάμνος ελεφαντάκι', price: 150, w: 2, d: 2, onPath: false, beauty: 0.8, sit: [] },
   flag_pole: { name: 'Σημαία', price: 70, w: 1, d: 1, onPath: false, beauty: 0.3, sit: [] },
+  // opened with points (src/prizes.ts), models from src/render/prize-models.ts
+  rainbow: { name: 'Ουράνιο τόξο', price: 300, w: 8, d: 2, onPath: false, beauty: 0.9, sit: [] },
+  rocket: { name: 'Πύραυλος', price: 400, w: 4, d: 4, onPath: false, beauty: 0.9, sit: [] },
+  color_fountain: { name: 'Σιντριβάνι με χρώματα', price: 900, w: 6, d: 6, onPath: false, beauty: 1, sit: [] },
+  gold_duck: { name: 'Χρυσό παπάκι', price: 1000, w: 4, d: 4, onPath: false, beauty: 1, sit: [] },
 };
 export const STAFF: Record<StaffRole, { name: string; price: number; /** per minute */ wage: number }> = {
   cleaner: { name: 'Καθαριστής', price: 150, wage: 45 }, mechanic: { name: 'Μηχανικός', price: 200, wage: 60 }, entertainer: { name: 'Διασκεδαστής', price: 200, wage: 55 },
@@ -50,7 +58,7 @@ const tracked = new Map<string, AttractionDef>();
 /** Nothing left to build on it? (only a coaster can be unfinished, or built so that the train gets stuck) */
 export const complete = (a: { type: AttractionType; track?: string }): boolean => a.type !== 'coaster' || isReady(a.track);
 /** height of scenery, for tracks that pass above it */
-export const TALL: Record<SceneryType, number> = { park_bench: 1, park_bin: 1, park_lamp: 3.6, flower_bed: 0.8, park_tree: 4, fountain: 4.2, topiary: 2.2, flag_pole: 5 };
+export const TALL: Record<SceneryType, number> = { park_bench: 1, park_bin: 1, park_lamp: 3.6, flower_bed: 0.8, park_tree: 4, fountain: 4.2, topiary: 2.2, flag_pole: 5, rainbow: 4.4, rocket: 5.6, color_fountain: 4.2, gold_duck: 3.6 };
 /** Buying land: one strip of so many cells at a time, up to this size of the park. Price per new cell. */
 export const GROW = { step: 8, maxW: 72, maxD: 58, price: 10 };
 /** per tile */ export const PATH_PRICE = 20;

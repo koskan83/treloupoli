@@ -1,11 +1,13 @@
 /** The menu pages of both games: go on, levels by chapter, saved games, new game. Words and HTML only; the clicks live in the index.ts of each game. */
 import { AUTO, PLACES, whenText, type SaveDesk, type Slot } from '../saves';
 import { audio } from '../audio/engine';
+import { readName } from '../player';
+import type { Score } from '../scores';
 import { I } from './icons';
 import { allQuiet } from './sounds';
 
-export type Page = 'home' | 'new' | 'levels' | 'played' | 'saves';
-export const pageIn = (hash: string): Page | undefined => (['levels', 'played', 'saves', 'new'] as const).find((p) => `#${p}` === hash);
+export type Page = 'home' | 'new' | 'levels' | 'played' | 'saves' | 'endless' | 'prizes';
+export const pageIn = (hash: string): Page | undefined => (['levels', 'played', 'saves', 'new', 'endless', 'prizes'] as const).find((p) => `#${p}` === hash);
 export type Button = (act: string, inner: string, o?: { cls?: string; on?: boolean; off?: boolean; label?: string; x?: string }) => string;
 export interface Row { act: string; art: string; tint: 'a' | 'b' | 'c' | 'd'; name: string; about: string }
 const esc = (v: string): string => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -40,6 +42,22 @@ export const playedRow = (n: number, art: string): Row[] => (n ? [{ act: 'page:p
 /** Every level won so far with its stars; one press plays it again. */
 export const playedPage = (btn: Button, list: Played[]): string => innerPage(btn, 'Πίστες που έπαιξα', `<p class="bt-note">Διάλεξε μία για να την παίξεις ξανά από την αρχή. Τα αστέρια που έχεις δεν χάνονται.</p>
   <ul class="bt-played">${list.map((l) => `<li>${btn(`new:level${l.id}`, `<span class="bt-stop">${l.pic}<em>${l.no}</em></span><b>${l.name}</b>${l.stars}<small>${I.s1}Παίξε ξανά</small>`, { cls: 'bt-level', label: `Παίξε ξανά την πίστα ${l.no}: ${l.name}. Έχεις ${l.got} από 3 αστέρια` })}</li>`).join('')}</ul>`);
+
+/** 1.250 πόντοι */
+export const pointsText = (n: number): string => `${n.toLocaleString('el-GR')} ${n === 1 ? 'πόντος' : 'πόντοι'}`;
+export const endlessRow = (art: string, top: Score | undefined): Row => ({ act: 'page:endless', art, tint: 'd', name: 'Ατελείωτο παιχνίδι', about: top ? `Ρεκόρ: ${pointsText(top.points)}` : 'Μάζεψε πόντους. Ως πού θα φτάσεις;' });
+/** The best players on this device; the one who plays now stands out. */
+export function topList(list: Score[]): string {
+  const me = readName() ?? '';
+  return `<section class="bt-best"><h3>Οι καλύτεροι παίκτες</h3>${list.length ? `<ol>${list.map((s, i) => `<li class="${s.name === me ? 'me' : ''}"><i>${i + 1}</i><b>${esc(s.name || 'Χωρίς όνομα')}</b>${s.calm ? `<span class="bt-eased" role="img" aria-label="Χωρίς άγχος" title="Χωρίς άγχος">${I.calm}</span>` : ''}<small>γύρος ${s.round}</small><em>${s.points.toLocaleString('el-GR')}<span class="bt-sr"> πόντοι</span></em></li>`).join('')}</ol>` : '<p class="bt-note">Κανείς ακόμα. Γίνε ο πρώτος!</p>'}</section>`;
+}
+/** `act` starts a new one, `how` says what gives points */
+export const endlessPage = (btn: Button, o: { act: string; how: string; list: Score[]; /** the next prize */ next: string }): string => innerPage(btn, 'Ατελείωτο παιχνίδι', `<p class="bt-note">Κάθε γύρος έχει δικό του στόχο, φέρνει περισσότερο κόσμο και ένα δώρο. ${o.how}</p>
+  ${btn(o.act, `${I.s1}<span>Παίξε</span>`, { cls: 'bt-wide bt-go', label: 'Παίξε το ατελείωτο παιχνίδι από την αρχή' })}${btn('page:prizes', o.next, { cls: 'bt-toprizes', label: 'Βραβεία: δες τι ξεκλειδώνεις με τους πόντους' })}${topList(o.list)}`, 'bt-home');
+/** Under the goal of a round: its story at first, and the points */
+export const pointsLine = (intro: string, points: number, next = ''): string => `${intro ? `<p class="bt-story">${intro}</p>` : ''}<p class="bt-pace">${I.star}<span>${pointsText(points)}</span></p>${next}`;
+/** On the card at the end */
+export const endlessEnd = (round: number, points: number, next = ''): string => `<p class="bt-score"><b>${pointsText(points)}</b><span>Έφτασες στον γύρο ${round}</span></p>${next}`;
 
 /** All saved games. The green button saves the running one; a card opens its game. */
 export function savesPage(btn: Button, desk: SaveDesk, state: 'busy' | 'saved' | 'full' | ''): string {

@@ -6,6 +6,7 @@
  * Rooms snap to TILES of 2 x 2 cells. Items and walking use single cells.
  * Rot is in quarter turns: 0 faces +Z, 1 faces +X, 2 faces -Z, 3 faces -X.
  */
+import type { Power, Resting } from './powers.ts';
 export const TILE = 2;
 export const TICKS_PER_SECOND = 10;
 
@@ -24,7 +25,7 @@ export type StaffRole = 'doctor' | 'nurse' | 'receptionist' | 'handyman';
 export type ItemType =
   | 'desk_set' | 'chair_patient' | 'deflator' | 'deflator_pad' | 'pharmacy_counter'            // required somewhere
   | 'exam_bed' | 'cabinet' | 'sink' | 'screen_fold' | 'scale_height' | 'skeleton_model' | 'plant_small' | 'trash_bin' | 'rug_round'
-  | 'reception_desk' | 'bench' | 'water_cooler' | 'plant_big'                                // corridor
+  | 'reception_desk' | 'bench' | 'water_cooler' | 'plant_big' | 'gumball' | 'aquarium' | 'rainbow' | 'gold_duck'                                // corridor
   | 'scanner' | 'fork_machine' | 'color_washer' | 'giant_dryer' | 'robot_bench' | 'idea_machine'  // machines, phase 3
   | 'toilet_stall' | 'sofa' | 'coffee_corner' | 'blackboard' | 'school_desk';
 
@@ -44,6 +45,11 @@ export type Thought = 'heart' | 'spaghetti' | 'pin' | 'rainbow' | 'pill' | 'star
   | 'ice' | 'bolt' | 'flower' | 'carrot' | 'spots' | 'nose' | 'magnet' | 'cloud' | 'jam' | 'scan' | 'toilet' | 'sleep' | 'wrench' | 'book' | 'idea';
 export type Activity = 'arriving' | 'walking' | 'queueing' | 'sitting' | 'treated' | 'working' | 'idle' | 'leaving' | 'resting' | 'learning' | 'repairing' | 'toilet' | 'visiting';
 
+/** What makes somebody cross. smoke = a machine about to break (only the vip minds) */
+export type Why = 'noDesk' | 'noRoom' | 'noStaff' | 'broken' | 'smoke' | 'queue' | 'noSeat' | 'noToilet' | 'toiletFull';
+/** One reason, where it was, and how much of the bad mood comes from it */
+export interface Upset<W = Why, P = RoomType | 'desk'> { why: W; at: P | null; much: number }
+
 export interface Person {
   id: number; kind: 'patient' | 'staff' | 'vip'; role: StaffRole | null; look: Look;
   /** World position and heading now, and one tick ago; the renderer interpolates between them. yaw in radians, 0 = +Z. */
@@ -57,6 +63,7 @@ export interface Person {
   /** staff: 1 = fresh, 0 = exhausted; others 1 */ energy: number;
   /** patient of the emergency or epidemic going on */ urgent: boolean;
   /** patients only: was in a machine that broke, sooty and laughing until cured */ sooty?: boolean;
+  /** patients: what cost them patience since the last step of the visit; vip: what was not nice */ upset?: Upset[];
 }
 
 /** A reception desk at work; one entry per item of type reception_desk. */
@@ -75,11 +82,12 @@ export interface GameState {
   /** 0..100. Cured people raise it, angry ones lower it; more people come to a well-known hospital */
   reputation: number;
   /** null = free play */
-  level: { id: number; /** tick of the start */ since: number; result: 'playing' | 'won' | 'lost'; /** 0 until won */ stars: 0 | 1 | 2 | 3 } | null;
+  level: { id: number; /** tick of the start */ since: number; result: 'playing' | 'won' | 'lost'; /** 0 until won */ stars: 0 | 1 | 2 | 3; /** endless game only: the round being played, from 1 */ round?: number; /** endless game only: totals when this round began */ base?: { cured: number; handled: number; byIllness: Partial<Record<Illness, number>> }; /** endless game only: was played without stress for a while */ eased?: true } | null;
   /** rooms that can be built now */ unlocked: RoomType[];
   /** progress 0..1 to `current`; null = nothing chosen or nothing left */ research: { current: RoomType | null; progress: number };
   happening: Happening | null;
   /** rooms the player asked to have repaired, first first */ repairs?: number[];
+  /** powers that have been used */ resting?: Resting;
   /** no wear, no happenings, nobody loses patience, no level can be lost */ calm: boolean;
   /** goes up whenever rooms, doors or items change: the renderer rebuilds when it differs */
   layoutRev: number;
@@ -95,6 +103,8 @@ export interface GameState {
 export interface NewItem { type: ItemType; x: number; z: number; rot: Rot }
 export type Command =
   | { type: 'buildRoom'; room: RoomType; rect: Rect; door: Door; items: NewItem[] }  // all or nothing
+  /** other walls, door and furniture for a room that stands: staff, queue and wear stay. `items` = all that is in it afterwards; what matches keeps its id. Only the difference is paid */
+  | { type: 'resizeRoom'; id: number; rect: Rect; door: Door; items: NewItem[] }
   | { type: 'removeRoom'; id: number }
   | { type: 'placeItem'; item: NewItem; roomId: number | null }
   | { type: 'moveItem'; id: number; x: number; z: number; rot: Rot }
@@ -112,6 +122,8 @@ export type Command =
   | { type: 'repair'; roomId: number }
   | { type: 'answer'; accept: boolean }
   | { type: 'setCalm'; on: boolean }
+  /** see powers.ts */
+  | { type: 'power'; what: Power }
   /** buys land: the building grows by one strip on that side (see grown() in layout.ts). For good: undo does not bring the money back */
   | { type: 'expand'; side: GrowSide };
 /** Away from the origin only, so nothing that stands already has to move. */
@@ -132,6 +144,9 @@ export type SimEvent =
   | { type: 'wages' | 'help'; amount: number }
   | { type: 'registered' | 'diagnosed'; personId: number }
   | { type: 'levelWon' | 'levelLost' }
+  /** endless game: a new round begins, with a gift for the one just done */
+  | { type: 'round'; round: number; amount: number }
+  | { type: 'power'; what: Power; /** euros */ amount: number }
   /** smoking = wear passed 0.75; broke = bang, soot, closed */
   | { type: 'smoking' | 'broke' | 'repaired'; roomId: number }
   | { type: 'researched'; room: RoomType }
@@ -146,8 +161,8 @@ export interface SimApi {
   cost(c: Command): number;
   /** dry run, cheap enough to call on every pointer move */
   check(c: Command): Check;
-  /** room rectangle on its own, before door and items are chosen */
-  checkRect(room: RoomType, rect: Rect): Check;
+  /** room rectangle on its own, before door and items are chosen; `id` = the standing room that would get it */
+  checkRect(room: RoomType, rect: Rect, id?: number): Check;
   /** item inside a room still being planned; `placed` = items already planned */
   checkPlanItem(room: RoomType, rect: Rect, door: Door, placed: NewItem[], item: NewItem): Check;
   /** a valid ready-made furnishing for a planned room, or null */

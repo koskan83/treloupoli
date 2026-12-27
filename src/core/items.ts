@@ -42,6 +42,11 @@ export const ITEMS: Record<ItemType, ItemDef> = {
     spots: [-1.14, 0, 1.14].map((x) => ({ who: 'patient' as const, x, y: 0, z: 0.76, rot: 0 as const, clip: 'Sit_Chair_Idle' as const })) },
   water_cooler: { name: 'Ψύκτης νερού', price: 120, w: 1, d: 1, where: 'corridor', solid: true, parts: one('water_cooler', 0.8), spots: [] },
   plant_big: { name: 'Φυτό', price: 80, w: 2, d: 2, where: 'both', solid: true, parts: one('plant_big', 0.85), spots: [] },
+  // ---- opened with points (src/prizes.ts), models from src/render/prize-models.ts
+  gumball: { name: 'Μηχανή με τσίχλες', price: 150, w: 1, d: 1, where: 'corridor', solid: true, parts: one('gumball'), spots: [] },
+  aquarium: { name: 'Ενυδρείο', price: 400, w: 4, d: 2, where: 'corridor', solid: true, parts: one('aquarium'), spots: [] },
+  rainbow: { name: 'Ουράνιο τόξο', price: 300, w: 4, d: 1, where: 'corridor', solid: true, parts: one('rainbow'), spots: [] },
+  gold_duck: { name: 'Χρυσό παπάκι', price: 800, w: 2, d: 2, where: 'corridor', solid: true, parts: one('gold_duck'), spots: [] },
   // ---- phase 3: models from art/blender/machines.py, made for these footprints and spots
   scanner: { name: 'Σαρωτής Χαχά', price: 1800, w: 4, d: 3, where: 'room', solid: true, parts: one('scanner'),
     spots: [{ who: 'staff', x: 1, y: 0.1, z: 1.12, rot: 2, clip: 'Interact', front: true }, { who: 'patient', x: -0.88, y: 0.13, z: 0.6, rot: 0, clip: 'Idle', front: true }] },

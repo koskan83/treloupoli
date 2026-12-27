@@ -1,4 +1,4 @@
-import type { Illness, ItemType, Look, Rect, RoomType, StaffRole, Thought } from './types.ts';
+import type { Illness, ItemType, Look, Rect, RoomType, StaffRole, Thought, Upset } from './types.ts';
 import { ITEMS } from './items.ts';
 
 export { ITEMS };
@@ -57,7 +57,23 @@ export const itemsPrice = (items: readonly { type: ItemType }[]): number => item
 export const roomPrice = (type: RoomType, rect: Rect | null, items: readonly { type: ItemType }[] = []): number => ROOMS[type].price + (rect ? rect.w * rect.d * FLOOR_PRICE : 0) + itemsPrice(items);
 /** Things given back bring half their price. */
 export const resale = (price: number): number => Math.floor(price / 2);
+/** What new walls and furniture cost a standing room: the full price for what is added, half back for what goes. */
+export function resizePrice(was: Rect, now: Rect, had: readonly { type: ItemType }[], has: readonly { type: ItemType }[]): number {
+  const floor = (now.w * now.d - was.w * was.d) * FLOOR_PRICE, gone = had.map((i) => i.type), added: { type: ItemType }[] = [];
+  for (const i of has) { const n = gone.indexOf(i.type); if (n < 0) added.push(i); else gone.splice(n, 1); }
+  return Math.max(0, floor) + itemsPrice(added) - resale(Math.max(0, -floor) + itemsPrice(gone.map((type) => ({ type }))));
+}
 /** What one patient changes in the reputation (0..100). */
+/** Adds to a list of reasons for a bad mood. */
+export function blame<W, P>(list: Upset<W, P>[], why: W, at: P | null, much: number): void {
+  const u = list.find((v) => v.why === why && v.at === at);
+  if (u) u.much += much; else list.push({ why, at, much });
+}
+/** The main reason, and the next one if it weighs nearly as much. */
+export function worst<W, P>(list: Upset<W, P>[] | undefined): Upset<W, P>[] {
+  const l = [...(list ?? [])].sort((a, b) => b.much - a.much);
+  return l.filter((u, i) => i < 2 && u.much >= l[0].much * 0.4);
+}
 export const REPUTATION = { cured: 1, angry: -2, happeningWon: 5, happeningLost: -3 };
 /** A smallest room with the ready-made furnishing, extras and all. */
 const smallRoom = (t: RoomType): number => roomPrice(t, { x: 0, z: 0, w: ROOMS[t].min[0], d: ROOMS[t].min[1] }, ROOMS[t].required.map((type) => ({ type }))) + 800;

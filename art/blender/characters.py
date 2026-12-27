@@ -1,4 +1,4 @@
-"""Builds the characters (the first six here, the other hospital ones in patients.py, the fun park in visitors.py) from the CC0 KayKit Adventurers heads + skeleton.
+"""Builds the characters (the first six here, the other hospital ones in patients.py, the cured in well.py, the fun park in visitors.py) from the CC0 KayKit Adventurers heads + skeleton.
 
 blender -b --factory-startup --python art/blender/characters.py -- build [name ...]
 blender -b --factory-startup --python art/blender/characters.py -- shot lineup|park|sheet|close|head|turn|game|morphs [name ...]
@@ -16,7 +16,8 @@ VENDOR = os.path.join(ROOT, 'art/vendor/kaykit-adventurers')
 OUT = os.path.join(ROOT, 'public/models/characters')
 TMP = os.path.join(ROOT, '.tmp/chars')
 NAMES = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow',
-         'patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip']
+         'patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip',
+         'well_balloon', 'well_spaghetti', 'well_rainbow', 'well_ice', 'well_robot', 'well_spots', 'well_jam']
 CLIPS = ['Idle', 'Walking_A', 'Sit_Chair_Idle', 'Interact', 'Use_Item', 'Cheer', 'Hit_A']
 PI = math.pi
 
@@ -925,7 +926,7 @@ def shot(kind, names):
 
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True
-    from patients import MORE; from visitors import PARK; CHAR.update(MORE); CHAR.update(PARK)
+    from patients import MORE; from visitors import PARK; from well import WELL; CHAR.update(MORE); CHAR.update(PARK); CHAR.update(WELL)
     A = sys.argv[sys.argv.index('--') + 1:]
     if A[-1] == 'backfaces': DEBUG_BACK = True; A.pop()
     if A[0] == 'build':

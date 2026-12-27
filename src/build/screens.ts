@@ -1,17 +1,19 @@
 /** Start menu, win and lose cards, goals and the money card: words and HTML only. State and clicks live in index.ts. */
 import type { SaveDesk } from '../saves';
 import { ILLNESSES, ROOMS } from '../core/catalog';
-import { CHAPTERS, LEVELS, goalOf, levelNo, levelOf, progress, type Goal } from '../core/levels';
+import { CHAPTERS, ENDLESS, LEVELS, goalOf, levelNo, levelOf, points, progress, type Goal } from '../core/levels';
 import { TICKS_PER_SECOND, type GameState, type StaffRole } from '../core/types';
 import { newIn } from './facts';
-import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, savesPage, type Page } from './home';
+import { topScores } from '../scores';
+import { chapterPath, choice, endlessEnd, endlessPage, endlessRow, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, pointsLine, savesPage, topList, type Page } from './home';
 import { I, LOGO, stars } from './icons';
 import type { ThumbKey } from './models';
 import { levelOpen, starsOf } from './progress';
+import { nextLine } from './prizes-ui';
 import { euro } from './texts';
 
 export type NewGame = `level${number}` | 'free' | 'demo';
-export type Card = 'start' | 'menu' | 'won' | 'lost' | 'lab' | 'book';
+export type Card = 'start' | 'menu' | 'won' | 'lost' | 'lab' | 'book' | 'prizes';
 export interface Html {
   btn(act: string, inner: string, o?: { cls?: string; on?: boolean; off?: boolean; label?: string; x?: string }): string;
   pic(k: ThumbKey, cls?: string): string;
@@ -33,18 +35,20 @@ export const chapterOf = (id: number): number => Math.max(0, CHAPTERS.findIndex(
 /** the level to show when a chapter is opened */
 export const firstIn = (chapter: number): number => { const all = CHAPTERS[chapter]?.levels ?? CHAPTERS[0].levels; return (all.find((l) => levelOpen(l.id) && !starsOf(l.id)) ?? all[0]).id; };
 /** what a game is called in the menus */
-export const gameName = (s: GameState): string => { const l = levelOf(s); return l ? `Πίστα ${levelNo(l.id)}: ${l.name}` : 'Ελεύθερο νοσοκομείο'; };
+export const gameName = (s: GameState): string => { const l = levelOf(s); return l ? (l.id === ENDLESS ? `Ατελείωτο, γύρος ${s.level!.round}` : `Πίστα ${levelNo(l.id)}: ${l.name}`) : 'Ελεύθερο νοσοκομείο'; };
 /** `resume` = the game waiting to be played on, null when there is none */
 export function menuCard(h: Html, o: { page: Page; resume: GameState | null; pick: number; calm: boolean; desk?: SaveDesk; saving: '' | 'busy' | 'saved' | 'full' }): string {
   const { btn, pic } = h;
   if (o.page === 'saves' && o.desk) return savesPage(btn, o.desk, o.saving);
   const face = (l: (typeof LEVELS)[number]): string => pic(FACE[l.id] ?? (`look:${newIn(l).illnesses[0] ?? l.illnesses[0]}` as ThumbKey), 'bt-photo'), won = LEVELS.filter((l) => starsOf(l.id));
   if (o.page === 'played') return playedPage(btn, won.map((l) => ({ id: l.id, no: levelNo(l.id), name: l.name, pic: face(l), stars: stars(starsOf(l.id)), got: starsOf(l.id) })));
+  if (o.page === 'endless') return endlessPage(btn, { act: `new:level${ENDLESS}`, how: 'Πόντους παίρνεις για όσους γίνονται καλά, για τα έκτακτα και για κάθε γύρο. Τελειώνει μόνο αν πέσει η φήμη στο μηδέν!', list: topScores('hospital'), next: nextLine() });
   if (o.page === 'home') {
     const got = LEVELS.reduce((n, v) => n + starsOf(v.id), 0);
     return homePage(btn, { logo: LOGO, title: 'Νοσοκομείο Τρελούπολης', resume: o.resume && gameName(o.resume), calm: calmSwitch(h, o.calm), rows: [
       { act: 'page:levels', art: pic('look:patient_balloon'), tint: 'a', name: 'Πίστες', about: `${got} από ${LEVELS.length * 3} αστέρια` },
       ...playedRow(won.length, I.star),
+      endlessRow(pic('look:patient_rainbow'), topScores('hospital')[0]),
       { act: 'page:new', art: pic('item:reception_desk'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
       ...(o.desk ? [{ act: 'page:saves', art: I.save, tint: 'c' as const, name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το παιχνίδι σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό παιχνίδι' }] : []),
     ] });
@@ -83,9 +87,9 @@ export function wonCard({ btn }: Html, s: GameState, paper: string): string {
   <div class="bt-row">${next ? btn(`next:level${next.id}`, `<span>Επόμενη πίστα</span>${I.next}`, { cls: 'bt-wide bt-go', label: `Επόμενη πίστα: ${next.name}` }) : ''}${btn('resume', `${I.s1}<span>Μείνε εδώ</span>`, { cls: `bt-wide${next ? '' : ' bt-go'}`, label: 'Συνέχισε να παίζεις εδώ' })}${btn('again', `${I.rotate}<span>Παίξε ξανά</span>`, { cls: 'bt-wide' })}${btn('levels', `${I.flag}<span>Πίστες</span>`, { cls: 'bt-wide' })}</div></div>`;
 }
 export const lostCard = ({ btn }: Html, s: GameState): string => `<div class="bt-panel bt-end" role="dialog" aria-modal="true" aria-label="Δεν πειράζει, πάμε πάλι!"><div class="bt-badge soft">${I.neutral}</div><h2>Δεν πειράζει, πάμε πάλι!</h2>
-  <p>${s.stats.cured > 1 ? `Έκανες καλά ${s.stats.cured} ασθενείς, μπράβο! ` : ''}Κάποιοι περίμεναν πολύ και έφυγαν στενοχωρημένοι.</p>
+  <p>${s.stats.cured > 1 ? `Έκανες καλά ${s.stats.cured} ασθενείς, μπράβο! ` : ''}Κάποιοι περίμεναν πολύ και έφυγαν στενοχωρημένοι.</p>${s.level?.round ? endlessEnd(s.level.round, points(s), nextLine()) : ''}
   <p class="bt-tipline">Μια ιδέα: βάλε κάποιον να δουλεύει σε κάθε δωμάτιο και πάγκους για όσους περιμένουν.</p>
-  <div class="bt-row">${btn('retry', `${I.rotate}<span>Δοκίμασε ξανά</span>`, { cls: 'bt-wide bt-go' })}${btn('menu', `${I.home}<span>Μενού</span>`, { cls: 'bt-wide' })}</div></div>`;
+  <div class="bt-row">${btn('retry', `${I.rotate}<span>Δοκίμασε ξανά</span>`, { cls: 'bt-wide bt-go' })}${btn('menu', `${I.home}<span>Μενού</span>`, { cls: 'bt-wide' })}</div>${s.level?.round ? topList(topScores('hospital')) : ''}</div>`;
 
 // ---------------------------------------------------------------- goals
 const GOAL: Record<Exclude<Goal['kind'], 'build' | 'look'>, { icon: string; text(n: number): string }> = {
@@ -104,7 +108,7 @@ export function goalsPanel({ btn }: Html, s: GameState, folded: boolean): string
   const rows = [goalOf(s, l)].map((g) => { const now = progress(s, g); return { g, now, ok: now >= g.n }; }), done = rows.filter((r) => r.ok).length;
   return `<div class="bt-panel bt-goals">${btn('goals', `${I.flag}<b>${l.name}</b><i class="bt-fold">${I.next}</i>`, { cls: 'bt-foldhead', x: ` aria-expanded="${!folded}"`, label: `Ο στόχος, ${l.name}${done ? ': έγινε' : ''}` })}
     ${folded ? '' : `<ul>${rows.map(({ g, now, ok }) => { const G = { icon: g.kind === 'build' ? I.rooms : g.kind === 'look' ? I.heart : GOAL[g.kind].icon, text: () => aim(g), show: (n: number) => (g.kind === 'money' ? euro(n) : `${n} από ${g.n}`) }, pc = Math.round(Math.min(Math.max(now / g.n, 0), 1) * 100);
-      return `<li class="${ok ? 'ok' : ''}">${ok ? `<i class="bt-tick">${I.ok}</i>` : G.icon}<div><p><span>${G.text()}</span><small>${G.show(now)}</small></p><div class="bt-meter good" role="meter" aria-label="${G.text()}${ok ? ', έγινε' : ''}" aria-valuemin="0" aria-valuemax="${g.n}" aria-valuenow="${Math.min(now, g.n)}"><i style="width:${pc}%"></i></div></div></li>`; }).join('')}</ul>${paceLine(l, s.tick - s.level!.since, !!s.calm)}`}</div>`;
+      return `<li class="${ok ? 'ok' : ''}">${ok ? `<i class="bt-tick">${I.ok}</i>` : G.icon}<div><p><span>${G.text()}</span><small>${G.show(now)}</small></p><div class="bt-meter good" role="meter" aria-label="${G.text()}${ok ? ', έγινε' : ''}" aria-valuemin="0" aria-valuemax="${g.n}" aria-valuenow="${Math.min(now, g.n)}"><i style="width:${pc}%"></i></div></div></li>`; }).join('')}</ul>${s.level!.round ? pointsLine(l.intro, points(s), nextLine()) : paceLine(l, s.tick - s.level!.since, !!s.calm)}`}</div>`;
 }
 
 // ---------------------------------------------------------------- where the money went

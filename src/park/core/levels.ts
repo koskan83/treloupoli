@@ -48,15 +48,28 @@ export const PARK_CHAPTERS: ParkChapter[] = [
 ];
 /** In the order they are played. */
 export const PARK_LEVELS: ParkLevel[] = PARK_CHAPTERS.flatMap((c) => c.levels);
-export const parkLevelOf = (s: ParkState): ParkLevel | null => PARK_LEVELS.find((l) => l.id === s.level?.id) ?? null;
+/** The endless game: rounds instead of an end, each with its own goal and more visitors. It is no part of PARK_LEVELS: no number, no stars, only a record. */
+export const PARK_ENDLESS = 100;
+/** Only things that are counted and never go back, so that nothing the player takes down can spoil a round. */
+const roundGoal = (r: number): ParkGoal => (r % 4 === 1 ? { kind: 'happy', n: 15 + 10 * r } : r % 4 === 2 ? { kind: 'turns', n: 30 + 15 * r } : r % 4 === 3 ? { kind: 'sold', n: 30 + 20 * r } : { kind: 'coaster', n: 20 + 10 * r });
+const makeRound = (r: number): ParkLevel => ({ id: PARK_ENDLESS, name: `Γύρος ${r}`, intro: r === 1 ? 'Κάθε γύρος φέρνει περισσότερο κόσμο. Ως πού θα φτάσεις;' : '', money: START_MONEY, arrivals: Math.min(30, 13 + r), goal: roundGoal(r), loseAt: 5, stars: [0, 0] });
+let round: ParkLevel | null = null, roundNo = 0;
+/** One round of the endless game. Asked for many times a second, so the last one is kept. */
+export const parkRound = (r: number): ParkLevel => { if (!round || roundNo !== r) { round = makeRound(r); roundNo = r; } return round; };
+/** given at the start of round `r` for the one before it */
+export const parkGift = (r: number): number => Math.min(5000, 750 + 250 * r);
+/** Points of the endless game: 10 for everybody who goes home happy, 1 for every ride, and 100, 200, 300 … for the rounds done. */
+export const parkPoints = (s: ParkState): number => { const r = s.level?.round ?? 1; return 10 * s.stats.happyLeft + s.stats.rides + 50 * r * (r - 1); };
+export const findParkLevel = (id: number | undefined, r = 1): ParkLevel | undefined => (id === PARK_ENDLESS ? parkRound(r) : PARK_LEVELS.find((l) => l.id === id));
+export const parkLevelOf = (s: ParkState): ParkLevel | null => findParkLevel(s.level?.id, s.level?.round) ?? null;
 /** The number the player sees. */
 export const parkLevelNo = (id: number): number => PARK_LEVELS.findIndex((l) => l.id === id) + 1;
 /** May this be built in this level? */
 export const allowed = (s: ParkState, t: AttractionType): boolean => parkLevelOf(s)?.only?.includes(t) ?? true;
 export const ridesHere = (s: ParkState): number => (Object.keys(ATTRACTIONS) as AttractionType[]).filter((t) => isRide(t) && allowed(s, t)).length;
 const used = (s: ParkState, ride: boolean): number => new Set(s.attractions.filter((a) => isRide(a.type) === ride && a.open && a.served > 0).map((a) => a.type)).size;
-/** How far a goal is; `now` may pass `n`. */
-export const parkProgress = (s: ParkState, g: ParkGoal): number => (g.kind === 'happy' ? s.stats.happyLeft : g.kind === 'money' ? s.money ?? 0 : g.kind === 'earned' ? s.attractions.reduce((n, a) => n + a.earned, 0) : g.kind === 'pretty' ? new Set(s.scenery.filter((i) => SCENERY[i.type].beauty >= 0.3).map((i) => i.type)).size : g.kind === 'turns' ? s.stats.rides : g.kind === 'crowd' ? s.stats.peak : g.kind === 'sold' || g.kind === 'coaster' ? s.stats[g.kind] ?? 0 : g.kind === 'decor' ? Math.max(0, s.scenery.filter((i) => SCENERY[i.type].beauty >= 0.3).length - (parkLevelOf(s)?.ready?.filter((c) => c.type === 'placeScenery').length ?? 0)) : g.kind === 'rides' || g.kind === 'shops' ? used(s, g.kind === 'rides') : Math.floor(s.rating));
+/** How far a goal is; `now` may pass `n`. A round of the endless game counts from its own beginning. */
+export const parkProgress = (s: ParkState, g: ParkGoal): number => (g.kind === 'happy' ? s.stats.happyLeft - (s.level?.base?.happy ?? 0) : g.kind === 'money' ? s.money ?? 0 : g.kind === 'earned' ? s.attractions.reduce((n, a) => n + a.earned, 0) : g.kind === 'pretty' ? new Set(s.scenery.filter((i) => SCENERY[i.type].beauty >= 0.3).map((i) => i.type)).size : g.kind === 'turns' ? s.stats.rides - (s.level?.base?.turns ?? 0) : g.kind === 'crowd' ? s.stats.peak : g.kind === 'sold' || g.kind === 'coaster' ? (s.stats[g.kind] ?? 0) - (s.level?.base?.[g.kind] ?? 0) : g.kind === 'decor' ? Math.max(0, s.scenery.filter((i) => SCENERY[i.type].beauty >= 0.3).length - (parkLevelOf(s)?.ready?.filter((c) => c.type === 'placeScenery').length ?? 0)) : g.kind === 'rides' || g.kind === 'shops' ? used(s, g.kind === 'rides') : Math.floor(s.rating));
 
 /** Park of 56 x 42 cells with a gate in the south fence and a small square with the way to the map edge outside it. */
 export const parkMap = (): ParkMap => ({ w: 68, d: 58, area: { x: 6, z: 6, w: 56, d: 42 }, gate: { side: 's', at: 34 } });

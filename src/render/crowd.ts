@@ -21,11 +21,15 @@ import { TICKS_PER_SECOND, type Clip, type Look, type Mood } from '../core/types
 import type { Carry, ParkLook } from '../park/core/types';
 import { loadGlb } from '../loader';
 import { P } from '../palette';
+import { WELL, wellOf, type WellLook } from './well';
+import { Clay, lathe, orb } from './clay';
+import { DYES, cape, fitOf, hat, wears } from './outfits';
+import type { Outfit } from '../prizes';
 
-export type CrowdLook = Look | ParkLook;
+export type CrowdLook = Look | ParkLook | WellLook;
 /** all the looks of the hospital, the default of loadCrowd */
 export const HOSPITAL_LOOKS: readonly CrowdLook[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow',
-  'patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip'];
+  'patient_ice', 'patient_robot', 'patient_flower', 'patient_bunny', 'patient_spots', 'patient_nose', 'patient_magnet', 'patient_cloud', 'patient_jam', 'handyman', 'vip', ...Object.values(WELL)];
 /** loaded before the first picture; the others when they first turn up */
 const HOSPITAL_FIRST: readonly CrowdLook[] = ['doctor', 'nurse', 'receptionist', 'patient_balloon', 'patient_spaghetti', 'patient_rainbow'];
 /** all the looks of the fun park */
@@ -124,6 +128,8 @@ export interface Crowd {
   dispose(): void;
   /** how many people were drawn per level last frame, and the CPU time of `sync` in ms */
   readonly stats: { near: number; mid: number; far: number; tiny: number; hidden: number; ms: number };
+  /** what everybody wears, null = their own clothes. Sick people are dressed once they are well */
+  outfit: Outfit | null;
   /** test pages only: choose the level by hand */
   forceLevel: ((p: CrowdPerson) => Level) | null;
   /** test pages only: everybody at this clip time, without personal variation */
@@ -489,23 +495,6 @@ function buildRings(clock: any): Extra {
 }
 
 // ------------------------------------------------------------------ fun park: things people carry
-/** Collects low, soft shapes with vertex colours; `own` marks those that take the colour of the instance. */
-class Clay {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; index: number[] = [];
-  put(g: THREE.BufferGeometry, colour: number, x: number, y: number, z: number, own = 0): this {
-    const o = this.pos.length / 3, p = g.getAttribute('position'), n = g.getAttribute('normal'), c = new THREE.Color(colour);
-    for (let i = 0; i < p.count; i++) { this.pos.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z); this.nor.push(n.getX(i), n.getY(i), n.getZ(i)); this.col.push(c.r, c.g, c.b, own); }
-    if (g.index) for (let i = 0; i < g.index.count; i++) this.index.push(g.index.getX(i) + o); else for (let i = 0; i < p.count; i++) this.index.push(i + o);
-    g.dispose(); return this;
-  }
-  /** `move` places the finished thing */
-  done(move?: THREE.Matrix4): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); if (move) g.applyMatrix4(move);
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 4)); g.setIndex(this.index); return g;
-  }
-}
-const lathe = (rows: [number, number][], n = 10, from = 0, part = Math.PI * 2): THREE.BufferGeometry => new THREE.LatheGeometry(rows.map(([r, y]) => new THREE.Vector2(r, y)), n, from, part);
-const orb = (r: number, n = 8, m = 6): THREE.BufferGeometry => new THREE.SphereGeometry(r, n, m);
 const FLAVOURS = [P.red, P.yellow, P.blue, P.green, P.purple, P.orange];
 
 interface Things { popcorn: Extra; ice_cream: Extra; lemonade: Extra; balloon: Extra; broom: Extra; broomLow: Extra; stars: Extra; all: Extra[] }
@@ -562,6 +551,18 @@ function buildThings(poses: any, clock: any, hold: THREE.Matrix4): Things {
   for (const x of [T.balloon, T.broom, T.broomLow]) x.mesh.castShadow = true;
   for (const x of [T.popcorn, T.ice_cream, T.lemonade, T.broom, T.broomLow]) x.mesh.receiveShadow = true;
   return { ...T, all: Object.values(T) };
+}
+
+// ------------------------------------------------------------------ clothes that points open
+/** iP = row in the pose texture, height of the brim, size + place in DYES * 10, how far back + 1. A cape has size 1 and no shift. */
+function buildOutfit(poses: any, g: THREE.BufferGeometry, joint: string, name: string): Extra {
+  const at = attribute('iP', 'vec4') as any, row = int(at.x.add(0.5)), j = JOINTS.indexOf(joint) * 3, m = new MatteMaterial(), dyes = uniformArray(DYES.map((c) => new THREE.Color(c)), 'color') as any, c = attribute('color', 'vec4') as any;
+  m.name = 'crowd_outfit'; m.colorNode = vary(mix(c.rgb, dyes.element(int(floor(at.z.div(10)).add(0.5))), c.a));
+  m.positionNode = Fn(() => {
+    const r = [0, 1, 2].map((k) => (textureLoad(poses, ivec2(int(j + k), row)) as any).toVar()), h = vec4((positionLocal as any).mul(mod(at.z, 10)).add(vec3(0, at.y, at.w.sub(1))), 1) as any, n = normalLocal.toVar();
+    normalLocal.assign(vec3(dot(r[0].xyz, n), dot(r[1].xyz, n), dot(r[2].xyz, n)).normalize()); return vec3(dot(r[0], h), dot(r[1], h), dot(r[2], h));
+  })();
+  const x = new Extra(g, m, name); x.mesh.castShadow = x.mesh.receiveShadow = true; return x;
 }
 
 // ------------------------------------------------------------------ people
@@ -677,6 +678,13 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
   const things = park ? buildThings(poses, clock, (await rigOf(basis)).hold) : null;
   if (things) for (const x of things.all) { group.add(x.mesh); materials.push(x.mesh.material as THREE.Material); }
   await Promise.all(FIRST.map((l) => load(kinds[LOOKS.indexOf(l)])));
+  /** made when somebody first wears them */
+  const wardrobe = new Map<Outfit | 'cape', Extra>();
+  const clothes = (o: Outfit | 'cape'): Extra => {
+    let x = wardrobe.get(o);
+    if (!x) { wardrobe.set(o, (x = o === 'cape' ? buildOutfit(poses, cape(), 'chest', 'crowd_cape') : buildOutfit(poses, hat(o), 'head', `crowd_${o}`))); materials.push(x.mesh.material as THREE.Material); group.add(x.mesh); }
+    return x;
+  };
   /** what to draw for this look right now; undefined = wait a moment */
   const kindOf = (l: CrowdLook): Kind | undefined => {
     let k: Kind | undefined = kinds[LOOKS.indexOf(l)];
@@ -685,6 +693,8 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
     if (k.state === 'missing') k = kinds.find((o) => o.state === 'ready') ?? k;
     return k.state === 'ready' ? k : undefined;
   };
+
+  const fetchTwin = (l: WellLook): void => { const k = kinds[LOOKS.indexOf(l)]; if (k?.state === 'none') void load(k); };
 
   // ---- state
   const actors = new Map<number, Actor>(), pool: Actor[] = [];
@@ -788,21 +798,21 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
 
     if (crowd.freeze !== null) { a.clip = want; a.time = crowd.freeze; a.fade = 1; a.scale = a.tr = a.tg = a.tb = a.grow = 1; a.blink = -1; a.floating = 0; }
 
-    // ---- cured: the symptom goes with a little hop. Tired staff nod off.
+    // ---- cured: the symptom goes with a little hop, and halfway `sync` puts the healthy twin in place. Tired staff nod off.
     const done = p.stage === 'done' ? 1 : 0;
     a.cured = crowd.freeze !== null ? done : a.cured + Math.max(-dt * 2.2, Math.min(dt * 2.2, done - a.cured));
     a.sooty += ((p.sooty ? 1 : 0) - a.sooty) * (crowd.freeze !== null ? 1 : 1 - Math.exp(-dt * 6));
     a.tired += (drowsy(p) - a.tired) * (1 - Math.exp(-dt * 2));
 
     // ---- body: float, swell, bounce
-    const sits = p.clip === 'Sit_Chair_Idle', wantFloat = p.look === 'patient_balloon' && !sits ? 1 : 0;
+    const sits = p.clip === 'Sit_Chair_Idle', wantFloat = p.look === 'patient_balloon' && !sits && !done ? 1 : 0;
     a.floating += (wantFloat - a.floating) * (1 - Math.exp(-dt * 5));
     let sx = a.scale, sy = a.scale, rx = 0, rz = 0, ry = a.yaw, up = 0;
     if (p.look === 'patient_balloon' && crowd.freeze === null) {
       const f = a.floating, u = t * a.pace + a.phase * 40, s = smooth(Math.sin(u * 0.55) * 0.5 + 0.5);
       up = f * (0.3 + Math.sin(u * 1.5) * 0.13);
       rx = f * Math.sin(u * 0.9) * 0.05; rz = f * Math.sin(u * 1.1 + 1) * 0.07; if (a.clip !== WALK) ry += f * Math.sin(u * 0.45) * 0.2;
-      sx *= 0.97 + s * 0.09; sy *= 0.98 + s * 0.05;
+      const air = 1 - a.cured; sx *= 1 + (s * 0.09 - 0.03) * air; sy *= 1 + (s * 0.05 - 0.02) * air;
     }
     if (ice && crowd.freeze === null && a.cured < 0.5) { const v = Math.min(1, a.speed); rx += v * 0.1; rz += v * Math.sin(t * 5 + a.phase * 9) * 0.05; ry += v * Math.sin(t * 2.3 + a.phase * 20) * 0.16; }
     if (a.tired > 0.02 && !sits && crowd.freeze === null) rx += a.tired * (0.09 + 0.05 * Math.sin(t * 1.3 + a.phase * 9));
@@ -852,7 +862,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
   };
 
   const crowd: Crowd = {
-    group, stats, forceLevel: null, freeze: null,
+    group, stats, outfit: null, forceLevel: null, freeze: null,
     get ready() { return kinds.every((k) => k.state !== 'loading' && k.full !== 'loading'); },
     sync(people, alpha, t, dt, camera, seatOf) {
       const t0 = performance.now(), n = people.length;
@@ -868,16 +878,19 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
       eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(fwd);
       const px = (HEIGHT * size.y * pc.projectionMatrix.elements[5]) / 2;
       for (const k of kinds) for (const b of k.batches) if (b) b.count = 0;
-      rain.count = rings.count = 0; if (things) for (const x of things.all) x.count = 0;
+      rain.count = rings.count = 0; if (things) for (const x of things.all) x.count = 0; for (const x of wardrobe.values()) x.count = 0;
       stats.near = stats.mid = stats.far = stats.tiny = stats.hidden = 0;
 
       for (let i = 0; i < n; i++) {
         const p = people[i];
         let a = actors.get(p.id);
-        const kind = kindOf(p.look);
+        const twin = wellOf(p.look);
+        if (twin && (p.stage === 'treat' || p.stage === 'done')) fetchTwin(twin);
+        const well = twin && p.stage === 'done' && (!a || a.look < 0 || a.cured > 0.5 || crowd.freeze !== null) ? kinds[LOOKS.indexOf(twin)] : undefined, kind = well?.state === 'ready' ? well : kindOf(p.look);
         if (!a) { a = pool.pop() ?? new Actor(); actors.set(p.id, a); a.reset(p, -1, t); }
         if (!kind) { a.look = -1; a.stamp = stamp; a.seen = false; a.x = a.hx = p.x; a.y = p.y; a.hy = p.y + 2.4; a.z = a.hz = p.z; stats.hidden++; continue; } // its model is on the way
-        if (a.look !== kind.layer) a.reset(p, kind.layer, t);
+        if (kind === well && a.look >= 0 && a.look !== kind.layer) { a.look = kind.layer; a.grow = 0.35; } // pop! the same person goes on, only healthy
+        else if (a.look !== kind.layer) a.reset(p, kind.layer, t);
         a.stamp = stamp; a.row = i;
         update(a, p, alpha, t, dt, seatOf as PoseOf | undefined);
         // ---- detail level. People just outside the picture stay in, their shadows may reach into it.
@@ -899,6 +912,10 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
         a.drawn = lv; instance(a, b.data, o);
         if (p.look === 'patient_cloud' && a.cured < 0.9 && kind.name === p.look) rain.add(a.hx, a.hy - 0.62, a.hz, Math.round((1 - a.cured) * 16) + mod1(a.yaw / (Math.PI * 2), 1) * 0.999);
         if (p.urgent && p.stage !== 'done') rings.add(a.x, a.y + 0.06, a.z, 1);
+        if (crowd.outfit && wears(crowd.outfit, kind.name, a.cured > 0.5)) {
+          const [y, s, z] = fitOf(kind.name), dye = p.id % DYES.length * 10;
+          if (s) clothes(crowd.outfit).add(i, y, s + dye, z + 1); if (crowd.outfit === 'hero') clothes('cape').add(i, 0, 1 + dye, 1);
+        }
         if (!things) continue;
         const carry = p.visitor?.carry;
         if (carry) things[carry].add(i, Math.floor(hash(p.id, 9) * 6), a.phase, 1);
@@ -908,7 +925,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
       if (actors.size > n) for (const a of actors.values()) if (a.stamp !== stamp) { actors.delete(a.id); pool.push(a); }
 
       for (const k of kinds) for (const b of k.batches) b?.flush();
-      rain.flush(); rings.flush(); if (things) for (const x of things.all) x.flush();
+      rain.flush(); rings.flush(); if (things) for (const x of things.all) x.flush(); for (const x of wardrobe.values()) x.flush();
       poseTex.needsUpdate = true;
 
       // ---- hover outline
@@ -942,7 +959,7 @@ export async function loadCrowd(renderer: THREE.WebGPURenderer, opts: CrowdOptio
     dispose() {
       gone = true;
       for (const k of kinds) for (const b of [...k.batches, ...k.hulls]) if (b) { b.mesh.geometry.dispose(); b.mesh.removeFromParent(); }
-      for (const x of [rain, rings, ...(things?.all ?? [])]) x.mesh.geometry.dispose();
+      for (const x of [rain, rings, ...(things?.all ?? []), ...wardrobe.values()]) x.mesh.geometry.dispose();
       for (const m of materials) m.dispose();
       for (const t of pictures) t.dispose();
       poseTex.dispose(); actors.clear(); pool.length = 0; group.removeFromParent();

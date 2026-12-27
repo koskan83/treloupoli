@@ -1,9 +1,10 @@
 /** What the panels need to draw themselves. State and clicks live in index.ts. */
 import type { ParkLook, StaffRole } from '../core/types';
 import type { Btn } from './dom';
+import type { Outfit } from '../../prizes';
 import type { What } from './spots';
 
-export type ThumbKey = `item:${What}` | `look:${ParkLook}`;
+export type ThumbKey = `item:${What}` | `look:${ParkLook}` | `wear:${Outfit}`;
 export interface Html {
   btn: Btn;
   pic(k: ThumbKey, cls?: string): string;

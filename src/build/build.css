@@ -137,6 +137,7 @@
 .bt-info h2 { font-size:19px; font-weight:800; line-height:1.15; padding-right:52px; } .bt-face + h2 { padding:0; text-align:center; } .bt-info .bt-sub { text-align:center; color:var(--soft); margin-top:-6px; }
 .bt-face { align-self:center; width:122px; height:122px; border-radius:50%; overflow:hidden; background:#dcecf8; } .bt-face .bt-photo { height:100%; }
 .bt-do { padding:9px 12px; border-radius:16px; background:var(--cream); text-align:center; }
+.bt-gripe { position:relative; padding:10px 14px; border-radius:18px; background:#ffe3dc; font-weight:700; text-align:center; text-wrap:balance; } .bt-gripe::before { content:""; position:absolute; left:calc(50% - 7px); top:-6px; width:14px; height:14px; border-radius:4px; background:#ffe3dc; rotate:45deg; } .bt-gripe p { position:relative; } .bt-gripe p + p { margin-top:4px; font-size:14px; }
 .bt-mood { display:flex; align-items:center; gap:10px; } .bt .bt-mood > svg { width:40px; height:40px; } .bt-mood > div { flex:1; } .bt-mood span { font-size:14px; }
 .bt-meter { height:14px; border-radius:8px; background:#e4e9f2; overflow:hidden; margin:4px 0 2px; } .bt-meter i { display:block; height:100%; border-radius:8px; background:#7CC96B; transition:width .4s; } .bt-meter.mid i { background:#FFB02E; } .bt-meter.low i { background:#E5484D; }
 .bt-row { display:flex; gap:10px; flex-wrap:wrap; } .bt-row > button { flex:1 1 auto; } .bt-col { display:flex; flex-direction:column; gap:11px; } .bt-col > button { justify-content:flex-start; }
