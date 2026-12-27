@@ -9,7 +9,7 @@ import type { Clip, Door, Mood, Rect, Rot } from '../../core/types.ts';
 export type { Clip, Door, Mood, Rect, Rot };
 export { TILE, TICKS_PER_SECOND } from '../../core/types.ts';
 
-export type RideType = 'carousel' | 'ferris_wheel' | 'teacups' | 'pirate_ship' | 'bumper_cars';
+export type RideType = 'carousel' | 'ferris_wheel' | 'teacups' | 'pirate_ship' | 'bumper_cars' | 'coaster';
 export type ShopType = 'popcorn' | 'ice_cream' | 'lemonade' | 'balloons' | 'toilets';
 export type AttractionType = RideType | ShopType;
 export type SceneryType = 'park_bench' | 'park_bin' | 'park_lamp' | 'flower_bed' | 'park_tree' | 'fountain' | 'topiary' | 'flag_pole';
@@ -48,6 +48,7 @@ export interface Attraction {
   /** first in line first */ queue: number[];
   /** visitors on it now; index = seat, null = free. Shops: whoever is being served */ seats: (number | null)[];
   /** loading = people get on, running = moving, unloading. Shops stay on 'loading' */ phase: 'loading' | 'running' | 'unloading'; /** ticks in this phase */ since: number;
+  /** coasters only: the pieces after the station, one letter each (coaster.ts). May be unfinished: then nobody rides */ track?: string;
   /** 0 = like new .. 1 = breaks down (rides only) */ wear: number; broken: boolean;
   /** totals for the card */ served: number; earned: number;
 }
@@ -62,7 +63,7 @@ export interface ParkState {
   attractions: Attraction[]; scenery: Scenery[]; litter: Litter[]; people: ParkPerson[];
   /** 0..100: happiness, cleanliness, variety; brings visitors */ rating: number;
   /** whole euros; null = all free (tests) */ money: number | null;
-  stats: { arrived: number; happyLeft: number; sadLeft: number; rides: number; /** most visitors at one time */ peak: number };
+  stats: { arrived: number; happyLeft: number; sadLeft: number; rides: number; /** most visitors at one time */ peak: number; /** things sold at the stands */ sold?: number; /** rides on coasters */ coaster?: number };
   level: { id: number; since: number; result: 'playing' | 'won' | 'lost'; stars: 0 | 1 | 2 | 3 } | null;
   calm: boolean;
   /** goes up whenever paths, attractions or scenery change */ layoutRev: number;
@@ -74,7 +75,9 @@ export type ParkCommand =
   /** min tile corner in cells; tiles that are path already are skipped and cost nothing. All or nothing */
   | { type: 'buildPath'; tiles: [number, number][] }
   | { type: 'removePath'; tiles: [number, number][] }
-  | { type: 'buildAttraction'; what: AttractionType; x: number; z: number; rot: Rot }
+  | { type: 'buildAttraction'; what: AttractionType; x: number; z: number; rot: Rot; /** coasters */ track?: string }
+  /** the whole track of a coaster, finished or not. New pieces cost, pieces that go give half back; riders get off */
+  | { type: 'setTrack'; id: number; track: string }
   | { type: 'removeAttraction'; id: number }
   | { type: 'placeScenery'; what: SceneryType; x: number; z: number; rot: Rot }
   | { type: 'removeScenery'; id: number }
@@ -88,7 +91,7 @@ export type ParkCommand =
   | { type: 'setCalm'; on: boolean };
 
 /** noPath = its entrance touches no path that leads to the gate (allowed when building: it only stays closed; see reachable()) */
-export type ParkProblem = 'outside' | 'overlapsAttraction' | 'overlapsPath' | 'overlapsScenery' | 'overlapsPerson' | 'gateBlocked' | 'notFound' | 'noMoney' | 'notNow';
+export type ParkProblem = 'outside' | 'overlapsAttraction' | 'overlapsPath' | 'overlapsScenery' | 'overlapsPerson' | 'gateBlocked' | 'badTrack' | 'notFound' | 'noMoney' | 'notNow';
 export type ParkCheck = { ok: true } | { ok: false; problem: ParkProblem; /** offending cells */ cells?: [number, number][] };
 export type ParkEvent =
   | { type: 'arrived' | 'leftHappy' | 'leftSad' | 'hired' | 'dizzy'; personId: number }
@@ -106,6 +109,7 @@ export interface ParkApi {
   /** dry run, cheap enough for every pointer move */ check(c: ParkCommand): ParkCheck;
   do(c: ParkCommand): ParkCheck;
   /** is its entrance joined to the gate by paths? */ reachable(id: number): boolean;
+  /** letters that bring the track of coaster `id` back into its station, or null: no way */ wayHome(id: number, track: string): string | null;
   undo(): boolean; redo(): boolean; readonly canUndo: boolean; readonly canRedo: boolean;
   drainEvents(): ParkEvent[];
   save(): string;

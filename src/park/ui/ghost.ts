@@ -11,7 +11,7 @@ export type Tone = 'ok' | 'warn' | 'bad';
 const COLOR: Record<Tone, number> = { ok: P.green, warn: P.yellow, bad: P.red };
 export interface Ghost {
   group: THREE.Group;
-  hold(w: What | null): void;
+  /** `more` = something that belongs to it (rails), `tag` tells one from another */ hold(w: What | null, more?: () => THREE.Object3D, tag?: string): void;
   at(x: number, z: number, rot: Rot, tone: Tone, cells?: [number, number][]): void;
   /** strips of tiles; `bad` = tiles that do not work */ strips(list: Rect[], tone: Tone | 'erase', bad?: [number, number][]): void;
   /** entrances that wait for a path */ doors(list: [number, number][]): void;
@@ -45,7 +45,7 @@ export function buildGhost(model: (w: What) => THREE.Object3D, still: boolean): 
     return g;
   };
   const waiting: Pad[] = [];
-  let what: What | null = null, tall = 0, used = 0;
+  let what: What | null = null, held = '', tall = 0, used = 0;
   const pad = (r: Rect, color: number, fill: number, y: number): void => {
     if (used >= pool.length) { const p = makePad(0.08, 0, 6); group.add(p.mesh); pool.push(p); }
     const p = pool[used++]; p.set(r.x, r.z, r.w, r.d); p.mesh.position.y = y; p.color(color, fill); p.mesh.visible = true;
@@ -55,10 +55,10 @@ export function buildGhost(model: (w: What) => THREE.Object3D, still: boolean): 
   return {
     group,
     get height() { return tall; },
-    hold(w) {
-      if (w === what) return;
-      what = w; body.clear(); clear(); if (!w) return;
-      const o = model(w);
+    hold(w, more, tag = '') {
+      if (w === what && tag === held) return;
+      what = w; held = tag; body.clear(); clear(); if (!w) return;
+      const o = new THREE.Group(); o.add(model(w)); if (more) o.add(more());
       tall = new THREE.Box3().setFromObject(o).max.y;
       o.traverse((m) => {
         if (!(m instanceof THREE.Mesh)) return;

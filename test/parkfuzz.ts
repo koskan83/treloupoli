@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Park, createPark, invariants, rect, rng, watch } from './parkhelp.ts';
 import { ATTRACTIONS, SCENERY, footprint, isRide } from '../src/park/core/catalog.ts';
+import { READY_TRACKS } from '../src/park/core/coaster.ts';
 import { demoPark } from '../src/park/core/index.ts';
 import type { AttractionType, ParkCommand, Rot, SceneryType } from '../src/park/core/types.ts';
 
@@ -12,7 +13,10 @@ function anything(p: Park, r: (n: number) => number): ParkCommand | null {
   if (pick < 22) { const [x, z] = path(), n = 1 + r(8), along = r(2); return { type: 'buildPath', tiles: rect(x - 2 * r(2) * (along ? n : 1), z - 2 * r(2) * (along ? 1 : n), along ? 2 * n : 2 + 2 * r(2), along ? 2 + 2 * r(2) : 2 * n) }; }
   if (pick < 36) { // beside a path, front to it
     const [x, z] = path(), what = KINDS[r(KINDS.length)], rot = r(4) as Rot, q = ATTRACTIONS[what], [w, d] = footprint(q.w, q.d, rot), off = 2 * r(5);
-    return { type: 'buildAttraction', what, rot, ...(rot === 0 ? { x: x - off, z: z - d } : rot === 2 ? { x: x - off, z: z + 2 } : rot === 1 ? { x: x - w, z: z - off } : { x: x + 2, z: z - off }) };
+    return { type: 'buildAttraction', what, rot, ...(what === 'coaster' && r(4) ? { track: READY_TRACKS[r(3)].track } : {}), ...(rot === 0 ? { x: x - off, z: z - d } : rot === 2 ? { x: x - off, z: z + 2 } : rot === 1 ? { x: x - w, z: z - off } : { x: x + 2, z: z - off }) };
+  }
+  if (pick < 39) { // rails: finished, half finished, or nonsense
+    const c = any(s.attractions.filter((q) => q.type === 'coaster')); if (c) { const t = READY_TRACKS[r(3)].track; return { type: 'setTrack', id: c.id, track: [t, t, t.slice(0, r(t.length)), c.track + 'slrud'[r(5)]][r(4)] }; }
   }
   if (pick < 48) { const [x, z] = path(); return { type: 'placeScenery', what: THINGS[r(THINGS.length)], x: x + r(7) - 3, z: z + r(7) - 3, rot: r(4) as Rot }; }
   if (pick < 53) { const [x, z] = path(); return { type: 'removePath', tiles: rect(x, z, 2 + 2 * r(3), 2) }; }
@@ -27,9 +31,15 @@ function anything(p: Park, r: (n: number) => number): ParkCommand | null {
   if (pick < 90) return { type: 'setCalm', on: r(2) === 0 };
   return null;
 }
+/** The teacups and what stands round them make room for a small coaster. */
+function littleTrain(p: Park) {
+  const s = p.state, go = (c: ParkCommand) => assert.ok(p.do(c).ok, JSON.stringify(c)); go({ type: 'removeAttraction', id: s.attractions.find((a) => a.type === 'teacups')!.id });
+  for (const i of s.scenery.filter((q) => q.x >= 8 && q.x < 34 && q.z >= 24 && q.z < 38 && !s.paths[(q.z >> 1) * 34 + (q.x >> 1)])) go({ type: 'removeScenery', id: i.id });
+  go({ type: 'buildAttraction', what: 'coaster', x: 16, z: 34, rot: 0, track: 'sllsudsll' });
+}
 /** People in every state see things disappear, come back, close and break down. */
 export const wild = (seed: number, steps = 700) => test(`park gone wild, seed ${seed}`, () => {
-  let p = createPark(seed % 3 ? { seed } : { seed, level: 1, money: 300000 }); demoPark(p); p = Park.load(p.save()); p.fill(60); // nothing of the demo to undo
+  let p = createPark(seed % 3 ? { seed } : { seed, level: 1, money: 300000 }); demoPark(p); littleTrain(p); p = Park.load(p.save()); p.fill(60); // nothing of the demo to undo
   const r = rng(seed * 991), did: Record<string, number> = {}, seen: Record<string, number> = {}, during: Record<string, number> = {}; let stuck = watch(p), repaired = 0, dogs = 0;
   for (let k = 0; k < steps; k++) {
     const c = anything(p, r);

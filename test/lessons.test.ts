@@ -6,6 +6,7 @@ import { loadSim } from '../src/core/index.ts';
 import { LEVELS, levelNo } from '../src/core/levels.ts';
 import type { Command, Door, Rect, RoomType } from '../src/core/types.ts';
 import { createPark, type Park } from '../src/park/core/park.ts';
+import { READY_TRACKS } from '../src/park/core/coaster.ts';
 import { loadPark } from '../src/park/core/index.ts';
 import { PARK_LEVELS } from '../src/park/core/levels.ts';
 import type { ParkCommand } from '../src/park/core/types.ts';
@@ -44,6 +45,7 @@ const SHOW: Record<number, ParkCommand[][]> = {
   12: [[{ type: 'buildAttraction', what: 'popcorn', x: 14, z: 20, rot: 2 }], [{ type: 'buildAttraction', what: 'lemonade', x: 18, z: 20, rot: 2 }], [{ type: 'buildAttraction', what: 'toilets', x: 28, z: 20, rot: 2 }]],
   13: [[{ type: 'hire', role: 'cleaner' }], [{ type: 'hire', role: 'mechanic' }], [{ type: 'placeScenery', what: 'park_bin', x: 26, z: 20, rot: 0 }], [{ type: 'placeScenery', what: 'park_bench', x: 30, z: 17, rot: 0 }]],
   15: (['flower_bed', 'park_tree', 'topiary', 'fountain'] as const).map((what, k) => [{ type: 'placeScenery', what, x: 8 + k * 4 + (k === 3 ? 8 : 0), z: 24, rot: 0 }]),
+  16: [[{ type: 'buildAttraction', what: 'coaster', x: 34, z: 20, rot: 0, track: READY_TRACKS[0].track }], [{ type: 'hire', role: 'mechanic' }]],
   14: [[{ type: 'buildAttraction', what: 'ferris_wheel', x: 14, z: 12, rot: 0 }], [{ type: 'hire', role: 'mechanic' }]],
 };
 test('park lessons: each is won by its few steps in a few minutes', () => {

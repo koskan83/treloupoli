@@ -1,0 +1,43 @@
+/* Main menu. Same toy look as the games: thick rounded cards, coloured bottom edge, soft blue-violet shadow, never black. */
+:root { --navy:#34507A; --soft:#5b7196; --white:#FBFBF7; --cream:#FFF4E0; --shade:rgba(66,56,130,.22); }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { height:100%; background:#A9DDB4; }
+body { margin:0; min-height:100%; font-family:ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; color:var(--navy); background:linear-gradient(#BDE3FA, #E8F4F4 60%, #A9DDB4); background-attachment:fixed; }
+#hub { position:relative; min-height:100vh; min-height:100dvh; display:grid; align-content:center; justify-items:center; gap:clamp(14px, 3vh, 30px); padding:max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(26px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+h1, h2, p { margin:0; } h1, h2, b { font-weight:800; } small { font-weight:650; }
+header { text-align:center; }
+h1 { font-size:clamp(40px, 6.500vh, 64px); line-height:1; letter-spacing:-.03em; color:#1F6F78; text-shadow:0 3px 0 var(--white); }
+header p { margin-top:8px; font-size:clamp(18px, 2.600vh, 23px); font-weight:700; }
+
+.sky { position:fixed; inset:0; overflow:hidden; pointer-events:none; }
+.sky svg { position:absolute; left:0; bottom:0; width:100%; height:42vh; }
+.sky i { position:absolute; width:170px; height:52px; border-radius:40px; background:#fff; opacity:.85; animation:drift 60s ease-in-out infinite alternate; }
+.sky i::before { content:""; position:absolute; left:34px; bottom:18px; width:78px; height:72px; border-radius:50%; background:inherit; } .sky i::after { content:""; position:absolute; left:92px; bottom:16px; width:50px; height:50px; border-radius:50%; background:inherit; }
+.sky i:nth-child(1) { left:6%; top:12%; } .sky i:nth-child(2) { right:9%; top:8%; scale:1.25; animation-duration:80s; } .sky i:nth-child(3) { left:62%; top:24%; scale:.6; opacity:.65; animation-duration:100s; }
+@keyframes drift { from { transform:translateX(-30px); } to { transform:translateX(60px); } }
+header, .games { position:relative; }
+
+.games { width:min(1120px, 100%); display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:clamp(18px, 2.600vw, 34px); }
+article { grid-template-columns:minmax(0, 1fr); --main:#2FA7A0; --deep:#1F6F78; --tint:#dff3ef; position:relative; display:grid; grid-template-rows:auto 1fr auto auto; gap:14px; padding:12px 12px 16px; border-radius:36px; background:var(--white); box-shadow:0 8px 0 #dfe3ee, 0 24px 44px var(--shade); animation:rise .45s cubic-bezier(.2,1.2,.4,1) both; }
+article.park { --main:#8566C9; --deep:#5f449c; --tint:#ece5f8; animation-delay:.07s; }
+@keyframes rise { from { opacity:0; transform:translateY(26px); } }
+.pic { border-radius:26px; overflow:hidden; background:var(--tint); aspect-ratio:16 / 9; max-height:38vh; width:100%; } .pic img { display:block; width:100%; height:100%; object-fit:cover; transition:transform .5s ease-out; }
+.stars { position:absolute; right:24px; top:24px; display:flex; align-items:center; gap:3px; padding:5px 13px 5px 8px; border-radius:20px; background:var(--white); box-shadow:0 3px 0 #dfe3ee, 0 6px 14px var(--shade); font-size:18px; } .stars svg { width:26px; height:26px; margin-right:3px; } .stars small { color:var(--soft); font-size:14px; }
+.words { display:flex; align-items:center; gap:12px; padding:0 8px; } .logo svg { display:block; width:56px; height:56px; } h2 { font-size:clamp(24px, 2.600vw, 30px); line-height:1.1; letter-spacing:-.02em; } .words p { margin-top:3px; font-size:16px; line-height:1.3; color:var(--soft); text-wrap:pretty; }
+a { display:flex; align-items:center; color:inherit; text-decoration:none; transition:transform .12s, box-shadow .12s; } a span { min-width:0; } a b, a small { display:block; }
+.big { gap:14px; margin:0 6px; min-height:78px; padding:8px 18px 8px 9px; border-radius:26px; background:var(--main); color:var(--white); box-shadow:0 6px 0 var(--deep); } .big b { font-size:25px; line-height:1.1; } .big small { margin-top:2px; font-size:15.500px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.big > img { flex:none; width:96px; height:60px; border-radius:18px; object-fit:cover; box-shadow:0 0 0 3px var(--white); margin-left:3px; } .big i { flex:none; display:grid; place-items:center; width:60px; height:60px; border-radius:19px; background:rgba(255,255,255,.22); } .big i svg { width:36px; height:36px; }
+.more { display:flex; gap:10px; margin:0 6px; } .more a { flex:1; min-width:0; gap:10px; min-height:58px; padding:6px 12px; border-radius:20px; background:var(--tint); box-shadow:0 4px 0 color-mix(in srgb, var(--main) 28%, var(--tint)); } .more svg { flex:none; width:30px; height:30px; } .more b { font-size:16px; line-height:1.15; } .more small { font-size:14px; color:var(--soft); }
+a:focus-visible { outline:4px solid var(--navy); outline-offset:4px; }
+@media (hover:hover) { a:hover { transform:translateY(-2px); } .big:hover { box-shadow:0 8px 0 var(--deep); } article:hover .pic img { transform:scale(1.04); } }
+a:active { transform:translateY(4px); } .big:active { box-shadow:0 2px 0 var(--deep); } .more a:active { box-shadow:none; }
+
+@media (max-width:760px) {
+  #hub { align-content:start; gap:16px; padding-top:max(24px, env(safe-area-inset-top)); } .games { grid-template-columns:minmax(0, 480px); justify-content:center; gap:22px; }
+  .pic { aspect-ratio:2 / 1; max-height:none; } .words p { font-size:15px; } .logo svg { width:48px; height:48px; }
+}
+@media (max-width:400px) { .more b { font-size:14.500px; letter-spacing:-.02em; } .more a { gap:7px; padding:6px 8px; } .more svg { width:26px; height:26px; } }
+/* a phone on its side: two cards without the big picture */
+@media (max-height:560px) and (min-width:561px) { .games { grid-template-columns:repeat(2, minmax(0, 1fr)); } .pic { display:none; } .stars { top:18px; right:18px; } .words { padding-right:112px; } .words p { display:none; } #hub { align-content:center; gap:12px; } h1 { font-size:32px; } header p { font-size:16px; margin-top:2px; } .big { min-height:66px; } }
+@media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; transition:none !important; } }
+@media (max-width:760px) { .sky i { zoom:.6; } }

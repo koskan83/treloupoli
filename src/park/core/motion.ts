@@ -8,6 +8,7 @@
  * At t = 0 and t = n everything stands at the boarding position, with speed 0.
  */
 import type { Attraction, RideType } from './types.ts';
+import { carPoseOf, coasterSeat, layoutOf } from './coaster.ts';
 /** yaw 0 = +Z; tilt = rotation about the X axis of the ride's own frame, roll = about its Z axis (radians) */
 export interface Pose { x: number; y: number; z: number; yaw: number; tilt: number; roll: number }
 export const newPose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, tilt: 0, roll: 0 });
@@ -23,13 +24,13 @@ export const rideClock = (a: Pick<Attraction, 'phase' | 'since'>, n: number, alp
 /** Sizes the models are built to (art/blender/park.py uses the same numbers). */
 export const CAROUSEL = { r: [2.45, 3.6], deck: 0.42 }, WHEEL = { r: 4.4, hub: 7.5, drop: 2.6 }, CUPS = { r: 2.75, floor: 0.62 }, SHIP = { hub: 7, floor: 4.95 }, CARS = { w: 11.9, d: 7.7, z: -0.25 };
 /** Whole turns, so that everybody ends where they began. */
-const TURNS = { carousel: 3, ferris_wheel: 2, teacups: 2 };
+const TURNS: Partial<Record<RideType, number>> = { carousel: 3, ferris_wheel: 2, teacups: 2 };
 const cupTurns = (c: number): number => -(4 + (c % 2));
 /** Turning angle or swing of the main moving part. */
 export function turnOf(type: RideType, t: number, n: number): number {
   if (type === 'pirate_ship') return Math.sin(t * 1.45) * 0.92 * swell(t, n, 8);
-  if (type === 'bumper_cars') return 0;
-  return (travel(t, n) / (n - 4)) * TAU * TURNS[type];
+  if (type === 'bumper_cars' || type === 'coaster') return 0;
+  return (travel(t, n) / (n - 4)) * TAU * TURNS[type]!;
 }
 
 // ---------------------------------------------------------------- bumper cars: a little drive worked out once, the same on every computer
@@ -93,9 +94,9 @@ function carPose(i: number, t: number, n: number, out: Pose): Pose {
   return out;
 }
 
-/** The moving parts. carousel: 'deck', 'beast' 0..11. ferris_wheel: 'wheel', 'gondola' 0..7. teacups: 'plate', 'cup' 0..3. pirate_ship: 'ship'. bumper_cars: 'car' 0..7. */
-export type RidePart = 'deck' | 'beast' | 'wheel' | 'gondola' | 'plate' | 'cup' | 'ship' | 'car';
-export function partPose(part: RidePart, i: number, t: number, n: number, out: Pose): Pose {
+/** The moving parts. carousel: 'deck', 'beast' 0..11. ferris_wheel: 'wheel', 'gondola' 0..7. teacups: 'plate', 'cup' 0..3. pirate_ship: 'ship'. bumper_cars: 'car' 0..7. coaster: 'train' 0..2, which needs its track. */
+export type RidePart = 'deck' | 'beast' | 'wheel' | 'gondola' | 'plate' | 'cup' | 'ship' | 'car' | 'train';
+export function partPose(part: RidePart, i: number, t: number, n: number, out: Pose, track = ''): Pose {
   out.x = out.y = out.z = out.yaw = out.tilt = out.roll = 0;
   switch (part) {
     case 'deck': out.yaw = turnOf('carousel', t, n); break;
@@ -104,9 +105,10 @@ export function partPose(part: RidePart, i: number, t: number, n: number, out: P
     case 'wheel': out.y = WHEEL.hub; out.roll = turnOf('ferris_wheel', t, n); break;
     case 'gondola': { const a = turnOf('ferris_wheel', t, n), q = a + (i / 8) * TAU; out.x = Math.sin(q) * WHEEL.r; out.y = WHEEL.hub - Math.cos(q) * WHEEL.r; out.roll = Math.sin(t * 1.9 + i * 2.1) * 0.05 * swell(t, n); break; }
     case 'plate': out.yaw = turnOf('teacups', t, n); break;
-    case 'cup': { const s = travel(t, n) / (n - 4), q = (s * TURNS.teacups + (i + 0.5) / 4) * TAU; out.x = Math.sin(q) * CUPS.r; out.z = Math.cos(q) * CUPS.r; out.yaw = q + s * TAU * cupTurns(i); break; }
+    case 'cup': { const s = travel(t, n) / (n - 4), q = (s * TURNS.teacups! + (i + 0.5) / 4) * TAU; out.x = Math.sin(q) * CUPS.r; out.z = Math.cos(q) * CUPS.r; out.yaw = q + s * TAU * cupTurns(i); break; }
     case 'ship': out.y = SHIP.hub; out.roll = turnOf('pirate_ship', t, n); break;
     case 'car': carPose(i, t, n, out); break;
+    case 'train': carPoseOf(layoutOf(track), i, t, out); break;
   }
   return out;
 }
@@ -118,10 +120,12 @@ export function seatIn(type: RideType, i: number): { part: RidePart; index: numb
     case 'teacups': { const w = (i % 3) / 3 * TAU; return { part: 'cup', index: Math.floor(i / 3), x: Math.sin(w) * 0.22, y: CUPS.floor, z: Math.cos(w) * 0.22, yaw: w + Math.PI }; }
     case 'pirate_ship': { const row = i >> 1, k = row < 4 ? 3 - row : row - 4, s = row < 4 ? -1 : 1; return { part: 'ship', index: 0, x: s * (0.45 + k * 1.02), y: -SHIP.floor, z: i & 1 ? 0.56 : -0.56, yaw: s < 0 ? Math.PI / 2 : -Math.PI / 2 }; }
     case 'bumper_cars': return { part: 'car', index: i, x: 0, y: 0.3, z: 0.32, yaw: 0 };
+    case 'coaster': return { part: 'train', index: i >> 2, x: 0, y: 0, z: 0, yaw: 0 };
   }
 }
 /** Where the root of the rider on seat `i` is, `t` seconds into a run of `n` seconds (t = 0: standing still). */
-export function seatPose(type: RideType, i: number, t: number, n: number, out: Pose): Pose {
+export function seatPose(type: RideType, i: number, t: number, n: number, out: Pose, track = ''): Pose {
+  if (type === 'coaster') return coasterSeat(layoutOf(track), i, t, out);
   const s = seatIn(type, i), p = partPose(s.part, s.index, t, n, out), c = Math.cos(p.yaw), k = Math.sin(p.yaw), x = s.x * c + s.z * k, z = s.z * c - s.x * k;
   const cr = Math.cos(p.roll), sr = Math.sin(p.roll); // tilt of a part is always 0
   p.x += x * cr - s.y * sr; p.y += x * sr + s.y * cr; p.z += z; p.yaw += s.yaw;

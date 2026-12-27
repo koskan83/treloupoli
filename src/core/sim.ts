@@ -1,7 +1,7 @@
 import type { Check, Clip, Command, Desk, Door, GameMap, GameState, HappeningKind, Illness, Item, Look, NewItem, Person, Rect, Room, RoomType, SimApi, SimEvent, StaffRole, Thought } from './types.ts';
 import { TICKS_PER_SECOND } from './types.ts';
 import { ALL_ILLNESSES, ALL_ROOMS, HIRE, ILLNESSES, ITEMS, REGISTER_TIME, REPAIR_TIME, REPUTATION, RESEARCH_TIME, ROOMS, SKILL, START_MONEY, TIRED, WEAR, helpFor, resale, roomPrice, wearsOut } from './catalog.ts';
-import { LEVELS, levelOf, progress, type Level } from './levels.ts';
+import { LEVELS, goalOf, levelOf, progress, type Level } from './levels.ts';
 import { BODY, DX, DZ, Grid, doorCells, inRect, itemRect } from './grid.ts';
 import * as L from './layout.ts';
 
@@ -1211,7 +1211,7 @@ export class Sim implements SimApi {
   private settle(won: boolean) {
     const s = this.state, h = s.happening!, amount = won ? h.reward : 0;
     this.close();
-    if (won) { this.esteem(REPUTATION.happeningWon); if (s.money !== null) s.money += amount; }
+    if (won) { s.stats.handled = (s.stats.handled ?? 0) + 1; this.esteem(REPUTATION.happeningWon); if (s.money !== null) s.money += amount; }
     else s.reputation = Math.min(s.reputation, Math.max(s.reputation + REPUTATION.happeningLost, (levelOf(s)?.loseAt ?? 0) + 5)); // never the end of a level
     this.events.push({ type: 'happening', what: won ? 'won' : 'lost', kind: h.kind, amount });
   }
@@ -1258,7 +1258,7 @@ export class Sim implements SimApi {
     const s = this.state, l = s.level, def = levelOf(s);
     if (!l || !def || l.result !== 'playing') return;
     if (!s.calm && s.reputation <= def.loseAt) { l.result = 'lost'; this.events.push({ type: 'levelLost' }); }
-    else if (progress(s, def.goal) >= def.goal.n) {
+    else if (progress(s, goalOf(s, def)) >= goalOf(s, def).n) {
       const minutes = (s.tick - l.since) / (60 * T);
       l.result = 'won'; l.stars = minutes <= def.stars[0] ? 3 : minutes <= def.stars[1] ? 2 : 1; this.events.push({ type: 'levelWon' });
     }
@@ -1342,7 +1342,7 @@ export class Sim implements SimApi {
     for (const b of e.brains) if (b) { for (const [k, v] of Object.entries(FRESH)) b[k] ??= v; b.list ??= []; } // from before phase 3
     const list = (a: unknown, ok: readonly unknown[]) => Array.isArray(a) && a.every((v, n) => ok.includes(v) && a.indexOf(v) === n), unit = (v: unknown) => num(v) && (v as number) >= 0 && (v as number) <= 1;
     need(list(s.unlocked, ALL_ROOMS) && s.research && unit(s.research.progress) && (s.research.current === null || ALL_ROOMS.includes(s.research.current)) && typeof s.calm === 'boolean', 'έρευνα');
-    need(s.stats.byIllness && Object.entries(s.stats.byIllness).every(([k, v]) => ALL_ILLNESSES.includes(k as Illness) && int(v)), 'στατιστικά');
+    need(s.stats.byIllness && Object.entries(s.stats.byIllness).every(([k, v]) => ALL_ILLNESSES.includes(k as Illness) && int(v)) && (s.stats.handled === undefined || int(s.stats.handled)), 'στατιστικά');
     const h = s.happening;
     need(h === null || (h && ['emergency', 'epidemic', 'vip'].includes(h.kind) && ['offered', 'running'].includes(h.phase) && (h.kind === 'vip' ? h.illness === null : ALL_ILLNESSES.includes(h.illness)) && [h.need, h.done, h.until, h.reward].every(int)), 'συμβάν');
     need([e.wait, e.turn, e.more].every((v) => v === undefined || int(v)), 'συμβάν');
@@ -1417,7 +1417,7 @@ export function createSim(opts: { seed?: number; map?: GameMap; money?: number; 
   if (wrong) throw new Error(`Bad map: ${wrong}`);
   if (opts.level !== undefined && !level) throw new Error(`No level ${opts.level}`);
   const seed = (opts.seed ?? 1) | 0;
-  const sim = new Sim({ version: 2, tick: 0, seed, nextId: 1, map, rooms: [], items: [], people: [], layoutRev: 0, stats: { arrived: 0, cured: 0, leftAngry: 0, byIllness: {} }, unlocked: [...(level?.rooms ?? ALL_ROOMS)], research: { current: null, progress: 0 }, happening: null, calm: false, desks: [], reputation: 50,
+  const sim = new Sim({ version: 2, tick: 0, seed, nextId: 1, map, rooms: [], items: [], people: [], layoutRev: 0, stats: { arrived: 0, cured: 0, leftAngry: 0, byIllness: {} }, unlocked: [...(level?.rooms ?? ALL_ROOMS)], research: { current: null, progress: 0 }, happening: null, calm: false, desks: [], reputation: level?.reputation ?? 50,
     level: level ? { id: level.id, since: 0, result: 'playing', stars: 0 } : null, money: opts.money ?? level?.money ?? null, arrivalRate: level?.arrivals ?? 0, rng: seed });
   return level?.ready ? prepared(sim, level.ready) : sim;
 }

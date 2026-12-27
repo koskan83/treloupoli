@@ -12,7 +12,7 @@ export type AnyThought = Thought | ParkThought;
 export const HOSPITAL_THOUGHTS: readonly AnyThought[] = ['heart', 'spaghetti', 'pin', 'rainbow', 'pill', 'star', 'clock', 'question',
   'ice', 'bolt', 'flower', 'carrot', 'spots', 'nose', 'magnet', 'cloud', 'jam', 'scan', 'toilet', 'sleep', 'wrench', 'book', 'idea'];
 export const PARK_THOUGHTS: readonly AnyThought[] = ['heart', 'star', 'question', 'clock', 'sleep', 'wrench', 'toilet', 'hungry', 'thirsty', 'dizzy', 'expensive', 'litter',
-  'balloon', 'broom', 'home', 'scared', 'bored', 'carousel', 'ferris_wheel', 'teacups', 'pirate_ship', 'bumper_cars'];
+  'balloon', 'broom', 'home', 'scared', 'bored', 'carousel', 'ferris_wheel', 'teacups', 'pirate_ship', 'bumper_cars', 'coaster'];
 const S = 256, COLS = 6, ROWS = 4;
 const SIZE = 1.15;                 // world units
 const MAX_PX = 120;               // and never taller than this, in css pixels
@@ -196,6 +196,11 @@ function drawIcon(g: Ctx, icon: AnyThought): void {
     g.fillStyle = css('red'); g.beginPath(); g.moveTo(4, -52); g.quadraticCurveTo(48, -36, 40, 4); g.lineTo(4, 4); g.closePath(); g.fill(); g.fillStyle = css('cream'); g.beginPath(); g.moveTo(-6, -40); g.quadraticCurveTo(-34, -28, -34, 4); g.lineTo(-6, 4); g.closePath(); g.fill();
     g.fillStyle = css('wood'); g.beginPath(); g.moveTo(-60, 2); g.quadraticCurveTo(0, 24, 60, 2); g.quadraticCurveTo(50, 50, 24, 52); g.lineTo(-24, 52); g.quadraticCurveTo(-50, 50, -60, 2); g.fill();
     g.fillStyle = css('yellow'); for (const x of [-24, 0, 24]) { g.beginPath(); g.arc(x, 32, 7, 0, 7); g.fill(); }
+  } else if (icon === 'coaster') {
+    g.strokeStyle = css('blue'); g.lineWidth = 9; g.beginPath(); g.moveTo(-60, 46); g.quadraticCurveTo(-34, 44, -20, 6); g.quadraticCurveTo(0, -30, 22, 8); g.quadraticCurveTo(38, 42, 60, 44); g.stroke();
+    g.strokeStyle = css('greyDark'); g.lineWidth = 6; for (const [x, y] of [[-34, 34], [0, -6], [34, 32]]) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, 58); g.stroke(); }
+    g.save(); g.translate(-4, -30); g.rotate(-0.12); g.fillStyle = css('coral'); g.beginPath(); g.roundRect(-34, -8, 68, 26, 11); g.fill(); g.fillStyle = css('yellow'); for (const x of [-16, 14]) { g.beginPath(); g.arc(x, -16, 11, 0, 7); g.fill(); }
+    g.fillStyle = css('navy'); for (const x of [-18, 18]) { g.beginPath(); g.arc(x, 20, 7, 0, 7); g.fill(); } g.restore();
   } else if (icon === 'bumper_cars') {
     g.strokeStyle = css('greyDark'); g.lineWidth = 6; g.beginPath(); g.moveTo(-34, 8); g.lineTo(-34, -56); g.stroke(); g.fillStyle = css('yellow'); g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 7 : 16; g.lineTo(-34 + Math.cos(a) * r, -52 + Math.sin(a) * r); } g.fill();
     g.fillStyle = css('blue'); g.beginPath(); g.moveTo(-48, 28); g.lineTo(-46, -12); g.quadraticCurveTo(-26, -18, -20, 4); g.lineTo(18, 4); g.quadraticCurveTo(48, 6, 50, 28); g.closePath(); g.fill();

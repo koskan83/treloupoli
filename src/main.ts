@@ -1,6 +1,6 @@
 /**
- * The game: joins simulation, world, crowd and building tools.
- * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level<id>|free|demo (ids in core/levels.ts)  ?crowd=200 (speed test)
+ * The hospital (hospital.html): joins simulation, world, crowd and building tools.
+ * URL parameters: ?q=high|medium|low  ?evening  ?webgl  ?fresh (ready-made hospital, ignores the saved game)  ?new=level<id>|free|demo (ids in core/levels.ts)  #levels|#saves (opens the menu there)  ?crowd=200 (speed test)
  */
 import * as THREE from 'three/webgpu';
 import './ui.css';
@@ -10,19 +10,22 @@ import { buildPipeline, type Quality } from './pipeline';
 import { loadGlb } from './loader';
 import { createSim, demoLayout, loadSim } from './core/index';
 import { ROOMS, START_MONEY } from './core/catalog';
-import { LEVELS, bigMap } from './core/levels';
+import { LEVELS, bigMap, levelOf } from './core/levels';
+import { HOSPITAL as SAVE, buildDesk, goKey } from './saves';
+import { gameName } from './build/screens';
+import { pageIn } from './build/home';
 import { TICKS_PER_SECOND, type SimApi } from './core/types';
 import { buildWorld } from './render/world';
 import { loadCrowd } from './render/crowd';
 import { buildBubbles } from './render/bubbles';
 import { buildTools, type NewGame, type Speed } from './build/index';
 import { calmWanted } from './build/progress';
+import { euro } from './build/texts';
 
 const q = new URLSearchParams(location.search);
-const SAVE = 'themehospital.save.v1';
 const STEP = 1 / TICKS_PER_SECOND;
-/** set just before a new game reloads the page, so that it does not land in the menu again */
-const FRESH = 'themehospital.go';
+/** set just before a new game reloads the page, so that it does not land in the menu again; the main menu may put a kind of game in it */
+const FRESH = goKey(SAVE);
 const wanted = (['high', 'medium', 'low'] as const).find((v) => v === q.get('q')) ?? null;
 const crowdTest = Math.min(Number(q.get('crowd')) || 0, 400);
 
@@ -42,9 +45,9 @@ function makeGame(kind: NewGame): SimApi {
 }
 /** The menu comes first: in front of the saved game (`menu`), or of a ready-made hospital when there is nothing to go on with (`backdrop`). */
 function openGame(): { sim: SimApi; backdrop: boolean; menu?: boolean } {
-  let chosen = false;
-  try { chosen = sessionStorage.getItem(FRESH) !== null; sessionStorage.removeItem(FRESH); } catch { /* blocked */ }
-  const asked = q.get('new') ?? '', kind = asked === 'free' || asked === 'demo' || levelIn(asked) ? (asked as NewGame) : null;
+  let go: string | null = null;
+  try { go = sessionStorage.getItem(FRESH); sessionStorage.removeItem(FRESH); } catch { /* blocked */ }
+  const chosen = go !== null, asked = q.get('new') ?? go ?? '', kind = asked === 'free' || asked === 'demo' || levelIn(asked) ? (asked as NewGame) : null;
   if (kind && !crowdTest) return { sim: makeGame(kind), backdrop: false };
   if (!q.has('fresh') && !crowdTest) {
     try {
@@ -92,7 +95,8 @@ async function start(): Promise<void> {
 
   const scene = new THREE.Scene();
   const light = buildLighting(scene, renderer, { follow: true });
-  light.setEvening(q.has('evening'), true);
+  const evening = q.has('evening') || !!levelOf(state)?.evening;
+  light.setEvening(evening, true);
   const rig = buildCamera(canvas, { yaw: null });
   const [props, crowd, small] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/props.glb'), loadCrowd(renderer), isSmallGpu()]);
   const world = buildWorld(scene, props, { light, rig });
@@ -129,11 +133,24 @@ async function start(): Promise<void> {
     if (crowdTest || backdrop) return;
     try {
       if (localStorage.getItem(`${SAVE}.owner`) !== me) return;
-      localStorage.setItem(SAVE, sim.save());
+      localStorage.setItem(SAVE, sim.save()); desk.noted();
     } catch (e) { console.warn('[save]', e); }
   };
+  let leaving = false, wonAt = state.level?.result === 'won' ? state.tick : 0;
+  const opened = pageIn(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  /** the address without what belonged to this game only */
+  const kept = (): string => { const to = new URLSearchParams(q); for (const k of ['fresh', 'new', 'crowd']) to.delete(k); return to.size ? `?${to}` : ''; };
+  const again = (search = kept()): void => { leaving = true; location.replace(location.pathname + search); };
+  const desk = buildDesk({
+    key: SAVE, idle: backdrop || !!crowdTest, game: `${state.seed}.${state.level?.id ?? 0}`, canvas,
+    json: () => sim.save(), check: (json) => { loadSim(json); },
+    label: () => ({ title: gameName(state), note: `${state.stats.cured} έγιναν καλά${state.money === null ? '' : `, ${euro(state.money)}`}` }),
+    // a minute of play, or a minute after the win; a lost level is not worth it
+    worth: () => state.level?.result !== 'lost' && state.tick - (state.level?.result === 'won' ? wonAt : 0) > 60 * TICKS_PER_SECOND,
+    write: (json) => { localStorage.setItem(SAVE, json); sessionStorage.setItem(FRESH, '1'); }, reload: () => again(),
+  });
   const tools = buildTools({
-    sim, scene, camera: rig.camera, canvas, propsGltf: props, groundAt, pickPerson, pickItem,
+    sim, desk, openPage: opened, scene, camera: rig.camera, canvas, propsGltf: props, groundAt, pickPerson, pickItem,
     pickRoom: (x, y) => { const g = groundAt(x, y); return g ? world.roomAt(g.x, g.z) : null; },
     setCameraDragEnabled: (on) => rig.setDragEnabled(on),
     headOf: (id, out) => crowd.headOf(id, out),
@@ -142,15 +159,15 @@ async function start(): Promise<void> {
     setEvening: (on) => light.setEvening(on),
     focus: (x, z) => rig.focus(x, z),
     newGame: (kind) => {
-      const to = new URLSearchParams(q);
-      for (const k of ['fresh', 'new', 'crowd']) to.delete(k);
+      const to = new URLSearchParams(kept());
+      desk.setAside();
       try { localStorage.setItem(SAVE, makeGame(kind).save()); sessionStorage.setItem(FRESH, '1'); } catch (e) { console.warn('[save]', e); to.set('new', kind); } // no storage: the address carries the choice
-      leaving = true; location.replace(location.pathname + (to.size ? `?${to}` : ''));
+      again(to.size ? `?${to}` : '');
     },
-    startMenu: backdrop, openMenu: menu,
-    evening: q.has('evening'),
+    toGames: () => { save(); location.href = `./${kept()}`; },
+    startMenu: backdrop, openMenu: menu || !!opened,
+    evening,
   });
-  let leaving = false;
   rig.onTap = (x, y) => {
     const id = tools.active ? null : pickPerson(x, y);
     if (id !== null) crowd.poke(id);
@@ -186,6 +203,7 @@ async function start(): Promise<void> {
     if (crowdTest && state.people.length >= crowdTest && state.arrivalRate > 0) sim.do({ type: 'setArrivalRate', perMinute: 0 });
     if (state.arrivalRate === 0 && !state.level && !crowdTest && canOpen()) sim.do({ type: 'setArrivalRate', perMinute: 8 });
     for (const e of sim.drainEvents()) {
+      if (e.type === 'levelWon') wonAt = state.tick;
       if (e.type === 'cured' && crowd.headOf(e.personId, head)) bubbles.confetti(head);
       tools.onEvent(e);
     }
@@ -205,6 +223,7 @@ async function start(): Promise<void> {
     if (pipe.quality === 'high' || (n++ & 1) === 0) light.key.shadow.needsUpdate = true;
     renderer.info.reset();
     pipe.render();
+    desk.drawn();
     if (!shown) { shown = true; loaded(); }
 
     frames++; span += wall;

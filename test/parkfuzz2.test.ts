@@ -1,2 +1,2 @@
 import { wild } from './parkfuzz.ts';
-wild(2);
+wild(22);

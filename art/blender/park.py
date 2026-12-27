@@ -445,6 +445,9 @@ def sheet(out, names, w=1800, h=900, spp=24, path=None, az=26, elev=28):
         if n == 'teacups':
             g = K['mv_cup_cup']; g.hide_render = True
             for i in range(4): q = TAU * (i + .5) / 4; inst(g, O @ Matrix.Translation((2.75 * cos(q), 2.75 * sin(q), 0)) @ Matrix.Rotation(q * 2.2, 4, 'Z'), o)
+        if n == 'coaster':
+            for i, k in enumerate(('mv_train_lead', 'mv_train_car', 'mv_train_car')): inst(K[k], O @ Matrix.Translation((2.3 - 2.3 * i, 1, .75)) @ Matrix.Rotation(pi / 2, 4, 'Z'), o)
+            for k in ('mv_train_lead', 'mv_train_car'): K[k].hide_render = True
         if n == 'bumper_cars':
             g = K['mv_bump_car']; g.hide_render = True
             for i in range(8): r_ = i >> 2; inst(g, O @ Matrix.Translation(((i % 4 - 1.5) * 2.75, (-1 if r_ else 1) * 2.45 + .25, 0)) @ Matrix.Rotation(pi if r_ else 0, 4, 'Z'), o)
@@ -489,6 +492,7 @@ if __name__ == '__main__':
     if A[0] == 'build':
         try: import park_small as ps; props.PROPS[:] = RIDES + ps.SMALL; QUAL.update(ps.QUAL)
         except ImportError: props.PROPS[:] = RIDES
+        import park_coaster as pc; props.PROPS[:] += pc.COASTER; QUAL.update(pc.QUAL)
         props.QUALITY.update(QUAL); props.OUT = OUT_PARK
         props.build(set(A[A.index('--only') + 1].split(',')) if '--only' in A else None)
     elif A[0] == 'join': join_files(A[1].split(','))

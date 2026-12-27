@@ -83,7 +83,7 @@ export interface GameState {
   /** no wear, no happenings, nobody loses patience, no level can be lost */ calm: boolean;
   /** goes up whenever rooms, doors or items change: the renderer rebuilds when it differs */
   layoutRev: number;
-  stats: { arrived: number; cured: number; leftAngry: number; /** cured per illness */ byIllness: Partial<Record<Illness, number>> };
+  stats: { arrived: number; cured: number; leftAngry: number; /** cured per illness */ byIllness: Partial<Record<Illness, number>>; /** happenings that went well */ handled?: number };
   /** whole euros, never below 0; null = everything is free (tests, test pages) */
   money: number | null;
   /** patients per minute; 0 = nobody comes */

@@ -11,17 +11,18 @@ export const RIGS: Record<RideType, RigPart[]> = {
   ferris_wheel: [{ node: 'mv_wheel_rim', part: 'wheel', index: 0, variant: 0 }, ...many(8, (i) => ({ node: 'mv_wheel_gondola', part: 'gondola', index: i, variant: i % 4 }))],
   teacups: [{ node: 'mv_cup_plate', part: 'plate', index: 0, variant: 0 }, ...many(4, (i) => ({ node: 'mv_cup_cup', part: 'cup', index: i, variant: i }))],
   pirate_ship: [{ node: 'mv_ship_hull', part: 'ship', index: 0, variant: 0 }],
+  coaster: ['mv_train_lead', 'mv_train_car', 'mv_train_car'].map((node, index) => ({ node, part: 'train', index, variant: 0 })), // the rails: park-coaster.ts
   bumper_cars: many(8, (i) => ({ node: 'mv_bump_car', part: 'car', index: i, variant: i % 4 })),
 };
 /** where smoke comes out when it is worn or broken, and where the sign stands (item frame) */
-export const SMOKE: Partial<Record<AttractionType, [number, number, number]>> = { carousel: [0, 6.2, 0], ferris_wheel: [0, 7.6, 1.3], teacups: [0, 2.6, 0], pirate_ship: [0, 7.2, 1.6], bumper_cars: [4, 3.2, -3.4] };
+export const SMOKE: Partial<Record<AttractionType, [number, number, number]>> = { carousel: [0, 6.2, 0], ferris_wheel: [0, 7.6, 1.3], teacups: [0, 2.6, 0], pirate_ship: [0, 7.2, 1.6], bumper_cars: [4, 3.2, -3.4], coaster: [0, 4.7, -0.4] };
 /** evening halos: x, y, z, size */
 export const HALOS: Partial<Record<AttractionType | 'park_lamp' | 'park_gate', [number, number, number, number][]>> = {
-  carousel: [[0, 4.2, 0, 11]], ferris_wheel: [[0, 7.5, 0, 12.5]], teacups: [[0, 2, 0, 9]], pirate_ship: [[0, 6.8, 0, 7]], bumper_cars: [[-3.5, 3.4, 0, 8], [3.5, 3.4, 0, 8]],
+  carousel: [[0, 4.2, 0, 11]], ferris_wheel: [[0, 7.5, 0, 12.5]], teacups: [[0, 2, 0, 9]], pirate_ship: [[0, 6.8, 0, 7]], bumper_cars: [[-3.5, 3.4, 0, 8], [3.5, 3.4, 0, 8]], coaster: [[-2.6, 3.4, 0.6, 6.5], [2.6, 3.4, 0.6, 6.5]],
   popcorn: [[0, 2.6, 0.6, 4]], ice_cream: [[0, 2.6, 0.6, 4]], lemonade: [[0, 2.6, 0.6, 4]], balloons: [[0, 2.6, 0.4, 4]], toilets: [[0, 2.4, 1, 4]], park_lamp: [[0, 3.15, 0, 2.8]], park_gate: [[0, 4.6, 0.4, 7]],
 };
 /** warm light on the ground in the evening: radius, strength */
-export const POOLS: Partial<Record<AttractionType | 'park_lamp' | 'fountain', [number, number]>> = { carousel: [8, 0.9], ferris_wheel: [8, 0.7], teacups: [7.5, 0.8], pirate_ship: [8, 0.6], bumper_cars: [9, 0.9], popcorn: [4.5, 0.8], ice_cream: [4.5, 0.8], lemonade: [4.5, 0.8], balloons: [4.5, 0.8], toilets: [4.5, 0.7], park_lamp: [4.6, 1], fountain: [5, 0.5] };
+export const POOLS: Partial<Record<AttractionType | 'park_lamp' | 'fountain', [number, number]>> = { carousel: [8, 0.9], ferris_wheel: [8, 0.7], teacups: [7.5, 0.8], pirate_ship: [8, 0.6], bumper_cars: [9, 0.9], coaster: [7.5, 0.85], popcorn: [4.5, 0.8], ice_cream: [4.5, 0.8], lemonade: [4.5, 0.8], balloons: [4.5, 0.8], toilets: [4.5, 0.7], park_lamp: [4.6, 1], fountain: [5, 0.5] };
 
 /** Parts that move by themselves, in their own frame (identity = as modelled). t = clock, a = 0 idle .. 1 somebody is served or it runs. May return a glow factor. */
 export type Idle = (m: THREE.Matrix4, t: number, a: number) => number | void;

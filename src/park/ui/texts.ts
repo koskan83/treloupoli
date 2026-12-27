@@ -1,4 +1,5 @@
 /** All words of the park. Short and friendly, for a child of 8 and a parent. */
+import { I } from './icons';
 import { ATTRACTIONS } from '../core/catalog';
 import type { Attraction, AttractionType, Carry, ParkCheck, ParkLook, ParkPerson, ParkProblem, ParkState, ParkThought, SceneryType, StaffRole } from '../core/types';
 export { euro } from '../../build/texts';
@@ -9,6 +10,7 @@ export const ABOUT: Record<AttractionType, string> = {
   teacups: 'Γύρω γύρω, ώσπου να ζαλιστεί και το τσάι.',
   pirate_ship: 'Για γενναίους! Κουνάει σαν φουρτούνα.',
   bumper_cars: 'Μπαμ και μπουμ, και όλοι γελάνε.',
+  coaster: 'Χτίσε τις ράγες όπως θέλεις εσύ!',
   popcorn: 'Ζεστό και τραγανό, για όποιον πείνασε.',
   ice_cream: 'Τρεις μπάλες, παρακαλώ!',
   lemonade: 'Δροσιά για όποιον διψάει.',
@@ -70,8 +72,10 @@ export function doing(p: ParkPerson, s: ParkState): string {
 }
 const WHY: Record<ParkProblem, string> = {
   outside: 'Έξω από το πάρκο δεν γίνεται', overlapsAttraction: 'Εδώ υπάρχει ήδη κάτι', overlapsPath: 'Εδώ περνάει μονοπάτι', overlapsScenery: 'Εδώ υπάρχει στολίδι',
-  overlapsPerson: 'Κάποιος στέκεται εδώ', gateBlocked: 'Η είσοδος του πάρκου πρέπει να μείνει ελεύθερη', notFound: 'Δεν βρίσκω τίποτα εδώ', noMoney: 'Δεν φτάνουν τα χρήματα', notNow: 'Όχι τώρα, δοκίμασε σε λίγο',
+  overlapsPerson: 'Κάποιος στέκεται εδώ', gateBlocked: 'Η είσοδος του πάρκου πρέπει να μείνει ελεύθερη', badTrack: 'Οι ράγες δεν χωράνε έτσι', notFound: 'Δεν βρίσκω τίποτα εδώ', noMoney: 'Δεν φτάνουν τα χρήματα', notNow: 'Όχι τώρα, δοκίμασε σε λίγο',
 };
 export const reason = (c: ParkCheck): string => (c.ok ? '' : WHY[c.problem]);
 /** how strong a feeling is, 0..10, in words */
 export const strong = (v: number): string => (v <= 0 ? 'Καθόλου' : v <= 2 ? 'Λίγο' : v <= 5 ? 'Αρκετά' : v <= 7 ? 'Πολύ' : 'Πάρα πολύ');
+/** three little signs with dots: how much fun, how wild, how dizzy */
+export const feelings = (d: { excitement: number; intensity: number; nausea: number }): string => `<div class="pk-feels">${([[I.fun, 'Χαρά', d.excitement, 'a'], [I.thrill, 'Ένταση', d.intensity, 'b'], [I.dizzy, 'Ζαλάδα', d.nausea, 'c']] as const).map(([icon, name, v, cls]) => `<div class="pk-pipline ${cls}" role="img" aria-label="${name}: ${strong(v)}">${icon}<i class="pk-pips">${[1, 3, 5, 7, 9].map((n) => `<u class="${v >= n ? 'on' : ''}"></u>`).join('')}</i><span>${name}</span></div>`).join('')}</div>`;

@@ -3,6 +3,7 @@ import { I as H } from '../../build/icons';
 const s = (body: string, extra = ''): string => `<svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${extra}>${body}</svg>`;
 const EYES = '<circle cx="10.200" cy="11.500" r="1.600" fill="#34507A" stroke="none"/><circle cx="17.800" cy="11.500" r="1.600" fill="#34507A" stroke="none"/>';
 const face = (c: string, mouth: string, more = EYES): string => s(`<circle cx="14" cy="14" r="11" fill="${c}" stroke="none"/>${more}<path d="${mouth}" stroke="#34507A" stroke-width="2.400"/>`);
+const rail = (way: string, tip: string): string => s(`<path d="${way}" stroke="#5AA9E6" stroke-width="4"/><path d="${tip}" stroke="#34507A" stroke-width="2.800"/>`);
 export const I = {
   ...H,
   path: s('<path d="M9 24.500c0-6 9.500-6 9.500-11S11 9.500 13 3.500" stroke="#E8C9A0" stroke-width="8.500"/><path d="M9.300 24c0-6 9-6.500 9-11S11.500 9 13 4" stroke="#C98F5B" stroke-width="2.200" stroke-dasharray="1 4.500"/>'),
@@ -23,6 +24,14 @@ export const I = {
   broom: s('<path d="M20.500 3.500 14 13" stroke="#9A6440" stroke-width="3.600"/><path d="m9.500 11.500 8 5.500c-1 4-3.500 6.500-7 8L4 20.500c3-1.500 5-5 5.500-9z" fill="#FFD25E" stroke="#E0A02F" stroke-width="2.400"/><path d="m8 22.500 2-3M11.500 23l1.500-3" stroke="#E0A02F" stroke-width="2"/>'),
   heartful: s('<path d="M14 24C-1 14.500 5 4 10 5c2 .4 3.300 1.800 4 3.300C14.700 6.800 16 5.400 18 5c5-1 11 9.500-4 19z" fill="#FF7F6B" stroke="#E5484D" stroke-width="2.200"/>'),
   gate: s('<path d="M5 24.500V12a9 9 0 0 1 18 0v12.500" stroke="#FF7F6B" stroke-width="3.600"/><path d="M10 24.500V13a4 4 0 0 1 8 0v11.500" stroke="#FFD25E" stroke-width="2.600"/>'),
+  train: s('<path d="M3 23.500h22" stroke="#A9B5C2" stroke-width="2.600"/><path d="M4.500 11h12l3-4.500h1.500a3 3 0 0 1 3 3V19H4.500z" fill="#FF7F6B" stroke="#E5484D" stroke-width="2.400"/><circle cx="9" cy="8.500" r="2.700" fill="#FFD25E" stroke="none"/><circle cx="15" cy="8.500" r="2.700" fill="#7CC96B" stroke="none"/><circle cx="9" cy="20.500" r="2.500" fill="#34507A" stroke="none"/><circle cx="19.500" cy="20.500" r="2.500" fill="#34507A" stroke="none"/>'),
+  rail_s: rail('M14 25V5', 'M8.500 10 14 4.500l5.500 5.500'), rail_l: rail('M20 25v-6a6 6 0 0 0-6-6H7', 'M11 7.500 5.500 13l5.500 5.500'), rail_r: rail('M8 25v-6a6 6 0 0 1 6-6h7', 'm17 7.500 5.500 5.500-5.500 5.500'),
+  rail_L: rail('M23.500 25.500C23.500 14 16 8.500 6 8.500', 'M10 3.500 4.500 8.500 10 14'), rail_R: rail('M4.500 25.500C4.500 14 12 8.500 22 8.500', 'm18 3.500 5.500 5-5.500 5.500'),
+  rail_u: rail('M4 21 22 11', 'm15.500 9 7.500 1.500-3 7'), rail_U: rail('M7 25 18.500 6', 'M11.500 8 19 4.500l2 8'),
+  rail_d: rail('M4 8l18 10', 'm20 11 3 7.500-7.500 1.500'), rail_D: rail('M7 3.500l11.500 19', 'm21 16-2 8-7.500-3.500'),
+  rail_c: s('<path d="M4 23 23 8" stroke="#34507A" stroke-width="5"/><path d="M4 23 23 8" stroke="#FFD25E" stroke-width="3" stroke-dasharray=".1 5"/><path d="M15 7.500 23.500 7l-1.500 8" stroke="#34507A" stroke-width="2.800"/>'),
+  rail_o: rail('M2.500 24H16a9 9 0 1 0-7-3.500c1.500 2 4 3.500 8 3.500h7', 'm20.500 20 4.500 4-4.500 3.500'),
+  rail_close: s('<path d="M9 21.500a9.500 9.500 0 1 1 10 0" stroke="currentColor" stroke-width="3.200"/><path d="m22.500 16.500-3.500 5.500 6 1.500" stroke="currentColor" stroke-width="2.800"/><circle cx="7.500" cy="22" r="3" fill="#FFD25E" stroke="none"/>'),
   minus: s('<path d="M5.500 14h17" stroke-width="4.200"/>'),
   hospital: s('<path d="M5 24.500V9a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v15.500z" fill="#FFF4E0" stroke="#2FA7A0" stroke-width="2.600"/><path d="M14 10v7M10.500 13.500h7" stroke="#FF7F6B" stroke-width="3.200"/><path d="M12 24.500V21h4v3.500" stroke="#2FA7A0" stroke-width="2.200"/>'),
 } as const;

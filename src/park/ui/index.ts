@@ -5,8 +5,9 @@
 import * as THREE from 'three/webgpu';
 import { buildToasts, type Toast } from '../../build/toasts';
 import { confetti } from '../../build/screens';
-import { ATTRACTIONS, STAFF, footprint, isRide } from '../core/catalog';
-import { TILE, type Attraction, type ParkApi, type ParkCheck, type ParkCommand, type ParkEvent, type ParkPerson, type Rect, type Rot, type Scenery, type StaffRole } from '../core/types';
+import { allowed } from '../core/levels';
+import { ATTRACTIONS, STAFF, complete, footprint, isRide } from '../core/catalog';
+import { TILE, type AttractionType, type Attraction, type ParkApi, type ParkCheck, type ParkCommand, type ParkEvent, type ParkPerson, type Rect, type Rot, type Scenery, type StaffRole } from '../core/types';
 import { fixedTiles } from '../core/paths';
 import { MAX_PRICE, attractionCard, sceneryCard, staffCard, visitorCard } from './cards';
 import { btn, buildPut, clamp, esc } from './dom';
@@ -17,12 +18,15 @@ import { I, LOGO } from './icons';
 import { buildLedger } from './money';
 import { buildNews } from './news';
 import { calmWanted, keepCalm, keepStars, levelOpen } from './progress';
-import type { Page } from '../../build/home';
-import { firstPanel, goalsPanel, hintPanel, lostCard, menuCard, nextLevel, ratingPanel, wonCard, type Card, type NewPark } from './screens';
+import { showTab, type Page } from '../../build/home';
+import type { SaveDesk } from '../../saves';
+import { firstIn, firstPanel, goalsPanel, hintPanel, lostCard, menuCard, nextLevel, ratingPanel, wonCard, type Card, type NewPark } from './screens';
 import { bestRot, between, defOf, doorTile, inRect, isAttraction, isPath, joined, stroke, tileAt, type What } from './spots';
-import { STAFF_WORDS, euro, personName, reason } from './texts';
+import { STAFF_WORDS, euro, personName, placeName, reason } from './texts';
 import { renderThumbs } from './thumbs';
-import { attractionTray, sceneryTray, staffTray } from './trays';
+import { attractionTray, coasterTray, sceneryTray, staffTray } from './trays';
+import { openBuilder, type Builder } from './builder';
+import { READY_TRACKS } from '../core/coaster';
 import '../../build/build.css';
 import '../../build/panels.css';
 import './park.css';
@@ -32,6 +36,10 @@ export type Speed = 0 | 1 | 2 | 4;
 export interface ParkCtx {
   sim: ParkApi; scene: THREE.Scene; camera: THREE.PerspectiveCamera; canvas: HTMLCanvasElement;
   /** a fresh object: origin = middle of the footprint, front = +Z */ model(w: What): THREE.Object3D;
+  /** rails of a coaster, in the frame of its station */ trackModel(track: string, id?: number, from?: number): THREE.Object3D;
+  /** shows a coaster with other rails, train at `time`; null = as built */ draft(id: number | null, track?: string, time?: number): void;
+  /** eyes in the front car of a coaster; null = back to the usual view */ ride(id: number | null): void; /** seconds into its run, 0 = in the station */ rideTime(id: number): number | null;
+  /** glides there and shows about `size` cells */ look(x: number, z: number, size: number): void;
   /** point of the ground under clientX, clientY */ groundAt(x: number, y: number): { x: number; z: number } | null;
   pickPerson(x: number, y: number): number | null;
   /** id of an attraction or a piece of scenery */ pickItem(x: number, y: number): number | null;
@@ -39,7 +47,7 @@ export interface ParkCtx {
   /** false: one finger or the left button no longer moves the camera */ setCameraDragEnabled(on: boolean): void;
   setSpeed(v: Speed): void; setEvening(on: boolean): void; focus(x: number, z: number): void;
   newGame(kind: NewPark): void;
-  toHospital(): void;
+  /** leaves for the main menu */ toGames(): void; desk: SaveDesk; /** page of the menu that is shown first */ openPage?: Page;
   /** the park behind the start menu is only a backdrop */ startMenu: boolean; /** a saved park was opened: show the menu in front of it, paused */ openMenu: boolean; evening: boolean;
 }
 export interface ParkTools {
@@ -52,7 +60,7 @@ export interface ParkTools {
 
 type Tray = 'rides' | 'shops' | 'scenery' | 'staff' | null;
 type Sel = { k: 'person' | 'place' | 'scenery'; id: number } | null;
-interface Hold { what: What; rot: Rot; manual: boolean; x: number; z: number; set: boolean; check: ParkCheck | null; /** its entrance is joined to the gate */ met: boolean; touch: boolean; key: string }
+interface Hold { what: What; rot: Rot; manual: boolean; x: number; z: number; set: boolean; check: ParkCheck | null; /** its entrance is joined to the gate */ met: boolean; touch: boolean; key: string; /** rails that come with a coaster */ track: string }
 interface Path { erase: boolean; from: [number, number] | null; to: [number, number] | null; tiles: [number, number][]; rects: Rect[]; check: ParkCheck; cost: number; key: string; /** what the eraser went over in this drag */ swept: [number, number][] }
 type Drag = { id: number; sx: number; sy: number; x: number; y: number; moved: boolean } & ({ k: 'path' } | { k: 'ghost'; ox: number; oz: number } | { k: 'staff'; pid: number; dead: boolean });
 
@@ -66,9 +74,9 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   ctx.scene.add(ghost.group);
 
   // ---------------------------------------------------------------- state
-  let tray: Tray = null, hold: Hold | null = null, path: Path | null = null, doze = false, sending = false;
-  let sel: Sel = null, over: Sel = null, ask: { text: string; yes: string; act: () => void } | null = null;
-  let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = 'home', pick = st().level?.id ?? nextLevel();
+  let tray: Tray = null, hold: Hold | null = null, path: Path | null = null, doze = false, sending = false, rails: Builder | null = null, riding: number | null = null;
+  let sel: Sel = null, over: Sel = null, ask: { text: string; yes: string; act: () => void; /** nothing gets lost */ mild?: boolean } | null = null;
+  let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = ctx.openPage ?? 'home', saving: '' | 'busy' | 'saved' | 'full' = '', pick = st().level?.id ?? nextLevel();
   const small = matchMedia('(max-width:620px)').matches;
   let goalsFolded = small, firstFolded = small, left: 'money' | 'rating' | null = null, firstOver = false;
   let speed: Speed = 1, lastSpeed: Speed = 1, sentSpeed: Speed = 1, evening = ctx.evening, following: number | null = null;
@@ -130,7 +138,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       + btn('evening', evening ? I.sun : I.moon, { tip: evening ? 'Μέρα' : 'Βράδυ', key: 'L', cls: 'bt-round bt-night' }) + btn('menu', I.home, { tip: 'Μενού', key: 'M', cls: 'bt-round' }));
   };
   const drawLeft = (): void => {
-    ui.classList.toggle('busy', !!(tray || hold || path || doze)); ui.classList.toggle('picked', !!sel);
+    ui.classList.toggle('busy', !!(tray || hold || path || doze || rails)); ui.classList.toggle('building', !!rails); ui.classList.toggle('riding', riding !== null || !!rails?.inside); ui.classList.toggle('picked', !!sel);
     if (purse() === null && left === 'money') left = null;
     const list = card === 'start' ? [] : hints(sim), won = st().level?.result === 'won';
     put(E.money, left === 'money' ? ledger.html(st()) : left === 'rating' ? ratingPanel(h, sim, list.slice(0, 2)) : '', left ?? '');
@@ -141,11 +149,16 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   const drawDock = (): void => {
     let bar = '', cards = '';
     const cancel = btn('cancel', I.x, { tip: 'Τέλος', key: 'Esc', cls: 'bt-sq bt-no' });
-    if (hold) {
+    if (riding !== null) {
+      const a = placeOf(riding), away = !!ctx.rideTime(riding);
+      bar = `<div class="bt-panel bt-holding pk-testbar">${I.train}<div class="bt-say"><b>${a ? placeName(st(), a) : ''}</b><p>${away ? 'Κρατήσου καλά!' : 'Σε λίγο φεύγουμε. Ανεβαίνει κόσμος…'}</p></div>${btn('getoff', `${I.x}<span>Κατέβα</span>`, { cls: 'bt-wide bt-go', tip: 'Κατέβα', key: 'Esc' })}</div>`;
+    } else if (rails) bar = rails.html(h);
+    else if (hold) {
       const bad = !!hold.check && !hold.check.ok, many = !isAttraction(hold.what);
       const tip = hold.touch ? 'Σύρε το εκεί που θέλεις' : `<span>Πάτα για να το βάλεις${many ? '. Βάλε όσα θέλεις!' : ''}</span><small><kbd>R</kbd> ή δεξί κλικ: στροφή</small>`;
-      bar = `<div class="bt-panel bt-holding">${pic(`item:${hold.what}`, 'bt-mini')}<div class="bt-say"><b>${defOf(hold.what).name}</b><p>${tip}</p></div>${tag(defOf(hold.what).price)}
+      bar = `<div class="bt-panel bt-holding">${pic(`item:${hold.what}`, 'bt-mini')}<div class="bt-say"><b>${defOf(hold.what).name}</b><p>${tip}</p></div>${hold.what === 'coaster' ? '' : tag(defOf(hold.what).price)}
         ${btn('rotate', `${I.rotate}<span>Στροφή</span>`, { tip: 'Στροφή', key: 'R', cls: 'bt-wide' })}${hold.touch ? btn('drop', `${I.ok}<span>Εδώ!</span>`, { cls: 'bt-wide bt-go', off: bad }) : ''}${many ? undoButtons() : ''}${cancel}</div>`;
+      if (hold.what === 'coaster') cards = coasterTray(h, st(), hold.track);
     } else if (path) {
       bar = `<div class="bt-panel bt-holding pk-pathbar"><div class="pk-two" role="group" aria-label="Μονοπάτι">${btn('lay', `${I.path}<span>Στρώσε</span>`, { cls: 'bt-wide', on: !path.erase })}${btn('erase', `${I.erase}<span>Σβήσε</span>`, { cls: 'bt-wide', on: path.erase })}</div>
         <div class="bt-say"><b>${path.erase ? 'Σβήσε μονοπάτι' : 'Στρώσε μονοπάτι'}</b><p>Πάτα και σύρε πάνω στο ${path.erase ? 'μονοπάτι' : 'γρασίδι'}</p></div>${undoButtons()}${btn('cancel', `${I.ok}<span>Τέλος</span>`, { cls: 'bt-wide bt-go', tip: 'Τέλος', key: 'Esc' })}</div>`;
@@ -157,8 +170,8 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       else if (tray === 'scenery') cards = sceneryTray(h, st(), null);
       else if (tray === 'staff') cards = staffTray(h, st());
     }
-    if (put(E.bar, bar, hold ? `hold ${hold.what}` : path ? 'path' : 'tools')) barAt = performance.now();
-    put(E.tray, cards, doze ? 'doze' : tray ?? '');
+    if (put(E.bar, bar, riding !== null ? 'ride' : rails ? 'rails' : hold ? `hold ${hold.what}` : path ? 'path' : 'tools')) barAt = performance.now();
+    put(E.tray, cards, doze ? 'doze' : hold ? 'ready' : tray ?? '');
     E.tray.hidden = !cards;
   };
   const drawSide = (): void => {
@@ -185,18 +198,19 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     const was = E.card.dataset.k ?? '', now = card ?? '', seen = E.card.dataset.v ?? '', view = card === 'start' || card === 'menu' ? `${card} ${page}` : now;
     E.card.hidden = !card; E.card.dataset.k = now; E.card.dataset.v = view;
     if (card && card !== was) from = from ?? (document.activeElement as HTMLElement | null);
-    put(E.card, card === 'won' ? wonCard(h, st(), paper) : card === 'lost' ? lostCard(h, st()) : card ? menuCard(h, { page, pick, resume: card === 'menu' && !lost() ? st() : null, calm: ctx.startMenu ? calmWanted() : st().calm }) : '', view);
+    put(E.card, card === 'won' ? wonCard(h, st(), paper) : card === 'lost' ? lostCard(h, st()) : card ? menuCard(h, { page, pick, resume: card === 'menu' && !lost() ? st() : null, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : st().calm }) : '', view);
+    showTab(E.card);
     for (const e of [E.head, E.top, E.left, E.side, E.dock]) e.inert = !!(card || ask);
     E.card.inert = !!ask;
     if (card && view !== seen) { E.card.scrollTop = 0; if (!ask) (E.card.querySelector<HTMLElement>('.bt-go') ?? E.card.querySelector<HTMLElement>('button'))?.focus({ focusVisible: false, preventScroll: true } as FocusOptions); }
     if (!card && was && from) { if (from.isConnected) from.focus({ focusVisible: false } as FocusOptions); from = null; }
-    const v: Speed = card && card !== 'start' ? 0 : speed;
+    const v: Speed = (card && card !== 'start') || rails ? 0 : speed;
     if (v !== sentSpeed) ctx.setSpeed((sentSpeed = v));
   };
   const drawAsk = (): void => {
     const was = !E.ask.hidden;
     E.ask.hidden = !ask;
-    put(E.ask, ask ? `<div class="bt-panel" role="alertdialog" aria-modal="true" aria-label="${esc(ask.text)}"><p>${esc(ask.text)}</p><div class="bt-row">${btn('no', '<span>Όχι, άσ’ το</span>', { cls: 'bt-wide' })}${btn('yes', `<span>${esc(ask.yes)}</span>`, { cls: 'bt-wide bt-warn' })}</div></div>` : '');
+    put(E.ask, ask ? `<div class="bt-panel" role="alertdialog" aria-modal="true" aria-label="${esc(ask.text)}"><p>${esc(ask.text)}</p><div class="bt-row">${btn('no', '<span>Όχι, άσ’ το</span>', { cls: 'bt-wide' })}${btn('yes', `<span>${esc(ask.yes)}</span>`, { cls: `bt-wide ${ask.mild ? 'bt-go' : 'bt-warn'}` })}</div></div>` : '');
     if (ask && !was) E.ask.querySelector<HTMLElement>('[data-act="no"]')!.focus({ focusVisible: false } as FocusOptions);
   };
   const draw = (): void => { dirty = false; watchFirst(); drawTop(); drawLeft(); drawDock(); drawSide(); drawCard(); drawAsk(); };
@@ -206,7 +220,26 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (s?.k !== sel?.k || s?.id !== sel?.id) { sending = false; if (following !== s?.id) following = null; }
     sel = s; dirty = true;
   };
-  const reset = (): void => { hold = null; path = null; ghost.hold(null); ghost.clear(); doze = false; tray = null; select(null); canvas.style.cursor = ''; dirty = true; };
+  const reset = (): void => { getOff(); leaveRails(); hold = null; path = null; ghost.hold(null); ghost.clear(); doze = false; tray = null; select(null); canvas.style.cursor = ''; dirty = true; };
+  const getOff = (): void => { if (riding === null) return; riding = null; ctx.ride(null); dirty = true; };
+  /** keeps a point away from the edges and from the panel below */
+  const watch = (x: number, y: number, z: number): void => {
+    const s = screen(x, y, z); if (s && s.x > innerWidth * 0.18 && s.x < innerWidth * 0.82 && s.y > 110 && s.y < innerHeight - 330) return;
+    ctx.focus(x, z);
+  };
+  const buildRails = (id: number): void => {
+    const a = placeOf(id); if (a?.type !== 'coaster') return;
+    reset(); const r = rectOf({ k: 'place', id })!; ctx.look(r.x + r.w / 2, r.z + r.d / 2, innerWidth < 620 ? 30 : 44);
+    rails = openBuilder({ sim, scene: ctx.scene, draft: ctx.draft, trackModel: ctx.trackModel, watch, ride: ctx.ride, redraw: () => { dirty = true; }, still }, a); dirty = true;
+  };
+  const leaveRails = (): Attraction | undefined => { const r = rails; if (!r) return; rails = null; dirty = true; oops(r.finish()); on = joined(st()); return placeOf(r.id); };
+  /** the button: says what comes next */
+  const railsDone = (): void => {
+    const a = leaveRails(); if (!a) return;
+    if (!complete(a)) { select({ k: 'place', id: a.id }); toast('Οι ράγες σε περιμένουν. Συνέχισε όποτε θέλεις!', I.train); return; }
+    if (sim.reachable(a.id)) { select({ k: 'place', id: a.id }); toast('Το τρενάκι σου είναι έτοιμο!', I.happy, 'good'); return; }
+    startPath(false); toast('Τώρα φέρε μονοπάτι ως την κίτρινη είσοδο', I.path);
+  };
   const hit = (x: number, y: number, people = true): Sel => {
     let id = people ? ctx.pickPerson(x, y) : null;
     if (id !== null) return { k: 'person', id };
@@ -225,7 +258,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   };
 
   // ---------------------------------------------------------------- putting something down
-  const command = (w: What, x: number, z: number, rot: Rot): ParkCommand => (isAttraction(w) ? { type: 'buildAttraction', what: w, x, z, rot } : { type: 'placeScenery', what: w, x, z, rot });
+  const command = (w: What, x: number, z: number, rot: Rot): ParkCommand => (isAttraction(w) ? { type: 'buildAttraction', what: w, x, z, rot, ...(w === 'coaster' && hold?.track ? { track: hold.track } : {}) } : { type: 'placeScenery', what: w, x, z, rot });
   /** Puts the ghost under a point: rotation, snapping, limits, and a small nudge towards a place that works and touches a path. */
   const aim = (wx: number, wz: number): void => {
     const o = hold; if (!o) return;
@@ -236,7 +269,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       const [w, d] = footprint(def.w, def.d, rot), x = Math.round((wx - w / 2) / step) * step, z = Math.round((wz - d / 2) / step) * step;
       return near ? [clamp(x, a.x, a.x + a.w - w), clamp(z, a.z, a.z + a.d - d), w, d] : [x, z, w, d];
     };
-    const [x, z] = spot(o.rot), key = `${x},${z},${o.manual ? o.rot : 'auto'},${st().layoutRev},${purse()}`;
+    const [x, z] = spot(o.rot), key = `${x},${z},${o.manual ? o.rot : 'auto'},${st().layoutRev},${purse()},${o.track}`;
     if (key === o.key) return;
     o.key = key; o.set = true;
     const met = (px: number, pz: number, rot: Rot): boolean => !isAttraction(o.what) || on.has(doorTile(o.what, { x: px, z: pz, rot }).join());
@@ -274,9 +307,17 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   };
   const take = (w: What): void => {
     reset();
-    hold = { what: w, rot: 0, manual: false, x: 0, z: 0, set: false, check: null, met: true, touch, key: '' };
+    hold = { what: w, rot: 0, manual: false, x: 0, z: 0, set: false, check: null, met: true, touch, key: '', track: '' };
     ghost.hold(w);
     if (ptr && !touch) follow(); else firstSpot();
+  };
+  /** another set of rails for the station in the hand */
+  const railsInHand = (key: string): void => {
+    const o = hold; if (o?.what !== 'coaster') return;
+    const track = READY_TRACKS.find((r) => r.key === key)?.track ?? ''; if (track === o.track) return;
+    const [w, d] = footprint(ATTRACTIONS.coaster.w, ATTRACTIONS.coaster.d, o.rot), x = o.x + w / 2, z = o.z + d / 2, set = o.set;
+    o.track = track; o.key = ''; o.check = null; ghost.hold('coaster', track ? () => ctx.trackModel(track) : undefined, track);
+    if (set) aim(x, z); if (!set || (o.touch && (!o.met || (o.check && !(o.check as ParkCheck).ok)))) firstSpot();
   };
   const follow = (): void => { if (!hold || !ptr) return; const g = ctx.groundAt(ptr.x, ptr.y); if (g) aim(g.x, g.z); };
   const turn = (): void => {
@@ -295,6 +336,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (!isAttraction(o.what)) { o.key = ''; if (!o.touch) follow(); else aim(o.x + 0.5, o.z + 0.5); return; }
     const a = st().attractions.at(-1)!;
     reset();
+    if (!complete(a)) { buildRails(a.id); return; }
     if (sim.reachable(a.id)) { toast(`Έτοιμο: ${ATTRACTIONS[a.type].name}!`, I.happy, 'good'); return; }
     startPath(false); toast('Τώρα φέρε μονοπάτι ως την κίτρινη είσοδο', I.path);
   };
@@ -338,6 +380,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
 
   // ---------------------------------------------------------------- actions
   const undo = (again: boolean): void => {
+    if (rails) { if (!again) rails.act('back'); return; }
     const did = again ? sim.redo() : sim.undo(); if (!did) return;
     on = joined(st()); doors(); if (hold) { hold.key = ''; if (hold.touch) showHold(); else follow(); } if (path) path.key = '';
     if (sel && sel.k !== 'person' && !rectOf(sel)) select(null);
@@ -350,22 +393,34 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   };
   const setSpeed = (v: Speed): void => { speed = v; if (v) lastSpeed = v; dirty = true; };
   const again = (): NewPark => (st().level ? `level${st().level!.id}` as NewPark : 'free');
-  const askNew = (go: () => void): void => { ask = { text: 'Να ξεκινήσουμε καινούριο πάρκο; Το τωρινό θα σβηστεί.', yes: 'Ναι, νέο πάρκο', act: go }; };
+  /** what will happen to the running game when another one opens */
+  const keepSay = (): string => (ctx.desk.keeps() ? ' Το τωρινό θα μείνει στα «Αποθηκευμένα».' : '');
+  const askNew = (go: () => void): void => { ask = { text: `Να ξεκινήσουμε καινούριο πάρκο;${keepSay() || ' Το τωρινό θα σβηστεί.'}`, yes: 'Ναι, νέο πάρκο', act: go, mild: !!keepSay() }; };
+  /** saves the running game; the button on the page tells how it goes */
+  const saveNow = (): void => {
+    if (saving === 'busy') return;
+    saving = 'busy'; ctx.desk.save((ok) => { saving = ok ? 'saved' : 'full'; draw(); setTimeout(() => { if (saving === 'saved') { saving = ''; dirty = true; } }, 2500); });
+  };
   const act = (a: string): void => {
-    const [name, arg] = a.split(':');
+    const [name, arg, more] = a.split(':');
     dirty = true;
     switch (name) {
       case 'tray': { const same = tray === arg && !hold && !path; reset(); tray = same ? null : (arg as Tray); break; }
       case 'hands': reset(); tray = 'staff'; break;
       case 'path': if (path) reset(); else startPath(false); break;
       case 'lay': case 'erase': startPath(name === 'erase'); break;
-      case 'take': take(arg as What); break;
+      case 'take': if (isAttraction(arg as What) && !allowed(st(), arg as AttractionType)) break; take(arg as What); break;
       case 'hire': { const r = arg as StaffRole, c = sim.do({ type: 'hire', role: r }); if (c.ok) toast(`Καλώς ήρθες! ${STAFF[r].name} στη δουλειά`, I.happy, 'good'); else oops(c); break; }
       case 'undo': undo(false); break;
       case 'redo': undo(true); break;
       case 'doze': { const v = !doze; reset(); doze = v; break; }
       case 'cancel': cancel(); break;
       case 'close': select(null); break;
+      case 'rails': buildRails(Number(arg)); break;
+      case 'rail': rails?.act(arg, more); break;
+      case 'ready': railsInHand(arg); break;
+      case 'ride': { const v = placeOf(Number(arg)); if (v && complete(v)) { reset(); riding = v.id; ctx.ride(v.id); if (!speed) setSpeed(lastSpeed); } break; }
+      case 'getoff': { const id = riding; getOff(); if (id !== null) select({ k: 'place', id }); break; }
       case 'rotate': turn(); break;
       case 'drop': drop(); break;
       case 'speed': setSpeed(Number(arg) as Speed); break;
@@ -380,7 +435,12 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       case 'new': { const n = /^level(\d+)$/.exec(arg); if (n && !levelOpen(Number(n[1]))) break; const go = (): void => ctx.newGame(arg as NewPark); if (card === 'start' || st().level?.result === 'lost') go(); else askNew(go); break; }
       case 'again': askNew(() => ctx.newGame(again())); break;
       case 'retry': ctx.newGame(again()); break;
-      case 'hospital': ctx.toHospital(); break;
+      case 'levels': reset(); card = ctx.startMenu ? 'start' : 'menu'; page = 'levels'; pick = nextLevel(); break;
+      case 'chapter': pick = firstIn(Number(arg)); break;
+      case 'save': saveNow(); break;
+      case 'load': { const n = Number(arg), go = (): void => { if (!ctx.desk.load(n)) toast('Αυτό το παιχνίδι δεν ανοίγει πια.', I.trash); }; if (!ctx.desk.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το αποθηκευμένο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; break; }
+      case 'unsave': { const s = ctx.desk.shelf.list().find((v) => v.n === Number(arg)); if (s) ask = { text: `Να σβήσουμε το αποθηκευμένο «${s.title}»; Δεν ξαναγυρίζει.`, yes: 'Ναι, σβήσε το', act: () => { ctx.desk.shelf.remove(s.n); if (saving !== 'busy') saving = ''; } }; break; }
+      case 'games': ctx.toGames(); break;
       case 'calm': { const v = !(ctx.startMenu ? calmWanted() : st().calm); keepCalm(v); if (!ctx.startMenu) sim.do({ type: 'setCalm', on: v }); break; }
       case 'goals': goalsFolded = !goalsFolded; break;
       case 'foldfirst': firstFolded = !firstFolded; break;
@@ -402,6 +462,8 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     }
   };
   const cancel = (): void => {
+    if (riding !== null) { act('getoff'); return; }
+    if (rails) { if (ui.querySelector('[data-act="rail:stop"]')) rails.act('stop'); else railsDone(); return; }
     if (hold && !isAttraction(hold.what)) { reset(); return; }
     if (hold) { const back: Tray = isRide((hold.what as Attraction['type'])) ? 'rides' : 'shops'; reset(); tray = back; return; } // another choice is one press away
     if (path || doze) reset(); else if (sending) sending = false; else if (tray) tray = null; else if (sel) select(null); else left = null;
@@ -459,7 +521,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     const g = ctx.groundAt(e.clientX, e.clientY), base = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
     if (path) { const t = tileUnder(e.clientX, e.clientY); if (t) { path.from = t; path.key = ''; path.swept = []; stretch(t); drag = { ...base, k: 'path' }; } }
     else if (hold) { if (touch && g && nearGhost(e.clientX, e.clientY)) { const def = defOf(hold.what), [w, d] = footprint(def.w, def.d, hold.rot); drag = { ...base, k: 'ghost', ox: hold.x + w / 2 - g.x, oz: hold.z + d / 2 - g.z }; } }
-    else if (!doze && !sending) { const id = ctx.pickPerson(e.clientX, e.clientY), p = id === null ? undefined : personOf(id); if (p && working(p)) drag = { ...base, k: 'staff', pid: p.id, dead: false }; }
+    else if (!doze && !sending && !rails && riding === null) { const id = ctx.pickPerson(e.clientX, e.clientY), p = id === null ? undefined : personOf(id); if (p && working(p)) drag = { ...base, k: 'staff', pid: p.id, dead: false }; }
     if (drag) ctx.setCameraDragEnabled(false);
   }, { capture: true });
   canvas.addEventListener('pointermove', (e) => {
@@ -507,7 +569,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (dt) slide(d, dt);
   };
   const hoverFrame = (): void => {
-    if (!ptr || down.size) return;
+    if (!ptr || down.size || rails || riding !== null) return;
     if (hold) { if (!hold.touch) follow(); return; }
     if (path) { stretch(tileUnder(ptr.x, ptr.y)); canvas.style.cursor = 'crosshair'; return; }
     if (!fresh) return;
@@ -522,6 +584,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (t.closest?.('input,textarea,select')) return;
     const onButton = t !== document.body && !!t.closest?.('button');
     if (e.ctrlKey || e.metaKey) {
+      if (e.code === 'KeyS') { e.preventDefault(); if (!ask && (!card || card === 'menu') && !e.repeat) { if (page !== 'saves' || !card) { act('menu'); page = 'saves'; } if (ctx.desk.game() && ctx.desk.shelf.placeFor(ctx.desk.game()) !== null) saveNow(); draw(); } return; }
       if (card || ask) return;
       if (e.code === 'KeyZ') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); } else if (e.code === 'KeyY') { e.preventDefault(); act('redo'); }
       return;
@@ -535,6 +598,8 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     }
     if (following !== null && CAMERA_KEYS.includes(e.code)) { following = null; dirty = true; }
     if (e.repeat && e.code !== 'KeyR') return;
+    if (rails && (e.code === 'Space' || e.code === 'Backspace')) { if (onButton && e.code === 'Space') return; e.preventDefault(); rails.act(e.code === 'Space' ? 'test' : 'back'); draw(); return; }
+    if (rails && /^Digit/.test(e.code)) return;
     switch (e.code) {
       case 'Escape': cancel(); break;
       case 'KeyR': turn(); break;
@@ -556,11 +621,15 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     }
     draw();
   });
+  // what a piece would add, before it is pressed (a finger just presses it)
+  const peek = (e: Event): void => { if (!rails) return; const b = e.type === 'focusout' || (e as PointerEvent).pointerType === 'touch' ? null : (e.target as HTMLElement).closest?.<HTMLElement>('[data-piece]'); rails.hint(b?.dataset.piece ?? null); };
+  for (const k of ['pointerover', 'pointerout', 'focusin', 'focusout']) ui.addEventListener(k, peek);
+  addEventListener('pagehide', () => { leaveRails(); }); // nothing that was built gets lost
   addEventListener('keyup', (e) => { if (e.key === 'Shift') shift = false; });
   addEventListener('blur', () => { shift = false; });
 
   const tap = (x: number, y: number): boolean => {
-    if (ask || card || dragged) return true;
+    if (ask || card || dragged || rails || riding !== null) return true;
     if (hold) {
       if (hold.touch) { if (nearGhost(x, y) && hold.check?.ok) drop(); else { const g = ctx.groundAt(x, y); if (g) aim(g.x, g.z); } return true; }
       ptr = { x, y }; follow(); const w = hold.what; drop(); if (shift && !hold && isAttraction(w)) take(w);
@@ -591,9 +660,10 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (hold?.set && tone(hold) !== 'ok') {
       const def = defOf(hold.what), [w, d] = footprint(def.w, def.d, hold.rot);
       text = hold.check && !hold.check.ok ? reason(hold.check) : 'Η είσοδος δεν ακουμπάει σε μονοπάτι';
-      s = screen(hold.x + w / 2, ghost.height + 0.4, hold.z + d / 2);
+      s = screen(hold.x + w / 2, Math.min(ghost.height, 6) + 0.4, hold.z + d / 2);
       E.bubble.classList.toggle('warn', tone(hold) === 'warn');
     }
+    const n0 = rails?.note(); if (n0) { s = screen(n0.x, n0.y, n0.z); text = n0.text; E.bubble.classList.remove('warn'); }
     E.bubble.hidden = !s;
     if (s) { if (E.bubble.textContent !== text) E.bubble.textContent = text; float(E.bubble, s, 146); }
     s = null;
@@ -621,9 +691,10 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   draw();
 
   return {
-    get active() { return !!(hold || path || doze || sending || (drag?.k === 'staff' && drag.moved)); },
+    get active() { return !!(rails || riding !== null || hold || path || doze || sending || (drag?.k === 'staff' && drag.moved)); },
     update(t, dt) {
       if (drag) dragFrame(dt); else hoverFrame();
+      rails?.update(t, dt); if (riding !== null) { const a = placeOf(riding); if (!a || !complete(a)) getOff(); }
       if (st().layoutRev !== rev) { rev = st().layoutRev; on = joined(st()); doors(); dirty = true; if (hold?.touch && hold.set) { hold.key = ''; hold.check = sim.check(command(hold.what, hold.x, hold.z, hold.rot)); showHold(); } }
       clock += dt;
       if (clock > 0.3) { // slow facts: people walk into the way, queues change
@@ -632,7 +703,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       }
       ledger.watch(st());
       if (following !== null) { if (ctx.headOf(following, head)) ctx.focus(head.x, head.z); else following = null; }
-      const m = doze ? over : hold || path ? null : sel;
+      const m = doze ? over : hold || path || rails || riding !== null ? null : sel;
       ghost.mark(rectOf(m), doze); ghost.update(t); floaters();
       if (dirty) draw();
     },

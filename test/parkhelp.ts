@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createPark, Park } from '../src/park/core/park.ts';
-import { ATTRACTIONS, isRide, place } from '../src/park/core/catalog.ts';
+import { ATTRACTIONS, isRide, place, statsOf } from '../src/park/core/catalog.ts';
 import { newPose, rideClock, seatPose } from '../src/park/core/motion.ts';
+import { attractionRect, trackTiles } from '../src/park/core/paths.ts';
+import { ROOM } from '../src/park/core/coaster.ts';
 import type { AttractionType, ParkCommand, ParkProblem, RideType, Rot, SceneryType } from '../src/park/core/types.ts';
 
 export { createPark, Park };
@@ -40,7 +42,7 @@ export function invariants(p: Park, ticked = true) {
       if (!isRide(a.type)) return;
       if (a.phase === 'running') assert.equal(b.st, 'ride', 'moving with somebody not seated');
       if (b.st !== 'ride') { assert.equal(q.seat, null); return; }
-      const n = ATTRACTIONS[a.type].time; seatPose(a.type as RideType, i, rideClock(a, n), n, pose);
+      const n = statsOf(a).time; seatPose(a.type as RideType, i, rideClock(a, n), n, pose, a.track);
       const [x, z] = place(ATTRACTIONS[a.type], a, pose.x, pose.z); assert.equal(q.seat, i); assert.ok(Math.hypot(q.x - x, q.y - pose.y, q.z - z) < 1e-6, `${a.type} seat ${i} ${a.phase}: rider beside the seat ${Math.hypot(q.x - x, q.y - pose.y, q.z - z)}`);
     });
   }
@@ -57,6 +59,12 @@ export function invariants(p: Park, ticked = true) {
     assert.equal(q.visitor === null, q.kind === 'staff');
     if (q.visitor) { const v = q.visitor; assert.ok(CARRY.has(v.carry) && v.money >= 0 && [v.hunger, v.thirst, v.toilet, v.tired, v.nausea, v.happiness].every((u) => u >= 0 && u <= 1), why); }
     if (q.clip === 'Walking_A' && q.activity === 'riding') assert.fail(`walks on a ride: ${why}`);
+  }
+  // rails keep clear of everything
+  for (const a of s.attractions) for (const t of trackTiles(a)) {
+    const key = `${t.x},${t.z}`, i = t.z / 2 * (s.map.w / 2) + t.x / 2;
+    if (t.lo < ROOM) { assert.ok(!s.paths[i], `rails through a path ${key}`); }
+    assert.ok(!s.attractions.some((o) => { const r = attractionRect(o); return t.x < r.x + r.w && r.x < t.x + 2 && t.z < r.z + r.d && r.z < t.z + 2; }), `rails through a ride ${key}`);
   }
   for (const l of s.litter) assert.ok(!p.grid.solid[p.grid.cell(l.x, l.z)], 'litter off the path');
 }

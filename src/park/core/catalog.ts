@@ -1,4 +1,5 @@
 import type { AttractionType, ParkThought, Rot, SceneryType, StaffRole } from './types.ts';
+import { COASTER_SEATS, isReady, layoutOf } from './coaster.ts';
 
 export interface AttractionDef {
   name: string; kind: 'ride' | 'shop'; /** euros */ price: number; /** suggested price of a ticket or thing */ ticket: number;
@@ -16,6 +17,8 @@ export const ATTRACTIONS: Record<AttractionType, AttractionDef> = {
   teacups: { name: 'Φλιτζανάκια', kind: 'ride', price: 3000, ticket: 7, w: 10, d: 10, seats: 12, time: 20, excitement: 4, intensity: 4, nausea: 7, entry: [-2, 5.5], exit: [2, 5.5], need: null },
   pirate_ship: { name: 'Πειρατικό', kind: 'ride', price: 5000, ticket: 11, w: 14, d: 6, seats: 16, time: 24, excitement: 7, intensity: 7, nausea: 5, entry: [-2, 3.5], exit: [2, 3.5], need: null },
   bumper_cars: { name: 'Συγκρουόμενα', kind: 'ride', price: 4000, ticket: 9, w: 14, d: 10, seats: 8, time: 30, excitement: 6, intensity: 5, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
+  // time, feelings and ticket of a finished coaster come from its track: statsOf()
+  coaster: { name: 'Τρενάκι', kind: 'ride', price: 3000, ticket: 10, w: 10, d: 4, seats: COASTER_SEATS, time: 24, excitement: 8, intensity: 7, nausea: 5, entry: [-2, 2.5], exit: [2, 2.5], need: null },
   popcorn: { name: 'Ποπ κορν', kind: 'shop', price: 700, ticket: 4, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
   ice_cream: { name: 'Παγωτά', kind: 'shop', price: 800, ticket: 4, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
   lemonade: { name: 'Λεμονάδες', kind: 'shop', price: 700, ticket: 3, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'thirst' },
@@ -36,6 +39,18 @@ export const SCENERY: Record<SceneryType, SceneryDef> = {
 export const STAFF: Record<StaffRole, { name: string; price: number; /** per minute */ wage: number }> = {
   cleaner: { name: 'Καθαριστής', price: 150, wage: 45 }, mechanic: { name: 'Μηχανικός', price: 200, wage: 60 }, entertainer: { name: 'Διασκεδαστής', price: 200, wage: 55 },
 };
+/** What a ride is like: for a coaster it depends on the track, for all others on its kind. */
+export function statsOf(a: { type: AttractionType; track?: string }): AttractionDef {
+  const def = ATTRACTIONS[a.type]; if (a.type !== 'coaster' || !a.track) return def;
+  let s = tracked.get(a.track);
+  if (!s) { const { ride, feel } = layoutOf(a.track); s = isReady(a.track) ? { ...def, time: ride.time, excitement: feel.excitement, intensity: feel.intensity, nausea: feel.nausea, ticket: feel.ticket } : def; if (tracked.size > 300) tracked.clear(); tracked.set(a.track, s); }
+  return s;
+}
+const tracked = new Map<string, AttractionDef>();
+/** Nothing left to build on it? (only a coaster can be unfinished, or built so that the train gets stuck) */
+export const complete = (a: { type: AttractionType; track?: string }): boolean => a.type !== 'coaster' || isReady(a.track);
+/** height of scenery, for tracks that pass above it */
+export const TALL: Record<SceneryType, number> = { park_bench: 1, park_bin: 1, park_lamp: 3.6, flower_bed: 0.8, park_tree: 4, fountain: 4.2, topiary: 2.2, flag_pole: 5 };
 /** per tile */ export const PATH_PRICE = 20;
 export const START_MONEY = 14000;
 export const isRide = (t: AttractionType): boolean => ATTRACTIONS[t].kind === 'ride';

@@ -18,11 +18,12 @@ import { buildNews } from './news';
 import { bookCard, labCard } from './panels';
 import { personCard, postCard, roomCard, sendCard } from './people';
 import { calmWanted, keepCalm, keepStars, levelOpen } from './progress';
-import { buildLedger, confetti, goalsPanel, lostCard, menuCard, nextLevel, wonCard, type Card, type Html, type NewGame } from './screens';
+import { buildLedger, confetti, firstIn, goalsPanel, lostCard, menuCard, nextLevel, wonCard, type Card, type Html, type NewGame } from './screens';
 import { STAFF, euro, personName, reason, tiles } from './texts';
 import { buildToasts, type Toast } from './toasts';
 import { levelOf } from '../core/levels';
-import type { Page } from './home';
+import { showTab, type Page } from './home';
+import type { SaveDesk } from '../saves';
 import { landTray, roomHint, roomTray, staffTray } from './trays';
 import { grown } from '../core/index';
 import './build.css';
@@ -53,6 +54,9 @@ export interface BuildCtx {
   setEvening(on: boolean): void;
   /** eases the camera target to this floor point, same distance and angles; called every frame while following a person, and once when a panel would cover a room */
   focus(x: number, z: number): void;
+  /** optional: the saved games */ desk?: SaveDesk;
+  /** page of the menu that is shown first */ openPage?: Page;
+  /** optional: leaves for the main menu */ toGames?(): void;
   /** optional: throws the current game away and starts another; shows the button for the menu */
   newGame?(kind: NewGame): void;
   /** optional: open with the start menu. The hospital behind it is only a backdrop: it cannot be continued and keeps running. */
@@ -127,8 +131,8 @@ export function buildTools(ctx: BuildCtx): Tools {
   // ---------------------------------------------------------------- state
   const st = (): GameState => sim.state;
   let plan: Plan | null = null, editRoom: number | null = null, demolish = false, hold: Hold | null = null;
-  let tray: Tray = null, sel: Selection = null, ask: { text: string; yes: string; act: () => void } | null = null;
-  let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = 'home';
+  let tray: Tray = null, sel: Selection = null, ask: { text: string; yes: string; act: () => void; /** nothing gets lost */ mild?: boolean } | null = null;
+  let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = ctx.openPage ?? 'home', saving: '' | 'busy' | 'saved' | 'full' = '';
   let goalsFolded = matchMedia('(max-width:620px)').matches, firstFolded = goalsFolded, money = false, firstOver = false, sentSpeed: Speed = ctx.speed ?? 1;
   const ledger = buildLedger(st().money);
   let speed: Speed = ctx.speed ?? 1, lastSpeed: Speed = speed || 1, evening = !!ctx.evening, following: number | null = null;
@@ -340,7 +344,8 @@ export function buildTools(ctx: BuildCtx): Tools {
     const was = E.card.dataset.k ?? '', now = card ?? '', seen = E.card.dataset.v ?? '', view = card === 'start' || card === 'menu' ? `${card} ${page}` : now;
     E.card.hidden = !card; E.card.dataset.k = now; E.card.dataset.v = view;
     if (card && card !== was) from = from ?? document.activeElement as HTMLElement | null;
-    put(E.card, card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { page, resume: card === 'menu' && !lost() ? st() : null, pick, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', view);
+    put(E.card, card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { page, resume: card === 'menu' && !lost() ? st() : null, pick, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', view);
+    showTab(E.card);
     for (const e of [E.head, E.top, E.hap, E.left, E.side, E.dock]) e.inert = !!(card || ask);
     E.card.inert = !!ask;
     if (card && view !== seen) { E.card.scrollTop = 0; if (!ask) (E.card.querySelector<HTMLElement>('.bt-go') ?? E.card.querySelector<HTMLElement>('button'))?.focus({ focusVisible: false, preventScroll: true } as FocusOptions); }
@@ -351,7 +356,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   const drawAsk = (): void => {
     const was = !E.ask.hidden;
     E.ask.hidden = !ask;
-    put(E.ask, ask ? `<div class="bt-panel" role="alertdialog" aria-modal="true" aria-label="${esc(ask.text)}"><p>${esc(ask.text)}</p><div class="bt-row">${btn('no', '<span>Όχι, άσ’ το</span>', { cls: 'bt-wide' })}${btn('yes', `<span>${esc(ask.yes)}</span>`, { cls: 'bt-wide bt-warn' })}</div></div>` : '');
+    put(E.ask, ask ? `<div class="bt-panel" role="alertdialog" aria-modal="true" aria-label="${esc(ask.text)}"><p>${esc(ask.text)}</p><div class="bt-row">${btn('no', '<span>Όχι, άσ’ το</span>', { cls: 'bt-wide' })}${btn('yes', `<span>${esc(ask.yes)}</span>`, { cls: `bt-wide ${ask.mild ? 'bt-go' : 'bt-warn'}` })}</div></div>` : '');
     if (ask && !was) E.ask.querySelector<HTMLElement>('[data-act="no"]')!.focus({ focusVisible: false } as FocusOptions);
   };
   const draw = (): void => { dirty = false; watchFirst(); drawTop(); drawLeft(); drawDock(); drawSide(); drawCard(); drawAsk(); };
@@ -728,7 +733,14 @@ export function buildTools(ctx: BuildCtx): Tools {
     return !to ? null : side === 'e' ? { x: b.x + b.w, z: b.z, w: to.w - b.w, d: b.d } : { x: b.x, z: b.z + b.d, w: b.w, d: to.d - b.d };
   };
   const plotAt = (x: number, y: number): GrowSide | null => { const g = tray === 'land' ? ctx.groundAt(x, y) : null; return (g && plots.find((p) => { const r = plotRect(p.side); return r && inRect(r, g.x, g.z); })?.side) ?? null; };
-  const askNew = (go: () => void): void => { ask = { text: 'Να ξεκινήσουμε καινούριο παιχνίδι; Το τωρινό νοσοκομείο θα σβηστεί.', yes: 'Ναι, νέο παιχνίδι', act: go }; };
+  /** what will happen to the running game when another one opens */
+  const keepSay = (): string => (ctx.desk?.keeps() ? ' Το τωρινό θα μείνει στα «Αποθηκευμένα».' : '');
+  const askNew = (go: () => void): void => { ask = { text: `Να ξεκινήσουμε καινούριο παιχνίδι;${keepSay() || ' Το τωρινό νοσοκομείο θα σβηστεί.'}`, yes: 'Ναι, νέο παιχνίδι', act: go, mild: !!keepSay() }; };
+  /** saves the running game; the button on the page tells how it goes */
+  const saveNow = (): void => {
+    if (!ctx.desk || saving === 'busy') return;
+    saving = 'busy'; ctx.desk.save((ok) => { saving = ok ? 'saved' : 'full'; draw(); setTimeout(() => { if (saving === 'saved') { saving = ''; dirty = true; } }, 2500); });
+  };
   /** takes the camera to somebody and opens the card */
   const show = (p: Person): void => { ctx.focus(p.x, p.z); if (plan || hold || editRoom !== null) return; demolish = false; tray = null; select({ k: 'person', id: p.id }); };
   const sendTo = (id: number, roomId: number): void => {
@@ -797,7 +809,12 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'new': { const n = /^level(\d+)$/.exec(arg); if (n && !levelOpen(Number(n[1]))) break; const go = (): void => ctx.newGame?.(arg as NewGame); if (card === 'start' || st().level?.result === 'lost') go(); else askNew(go); break; }
       case 'again': askNew(() => ctx.newGame?.(again())); break;
       case 'retry': ctx.newGame?.(again()); break;
-      case 'park': location.href = 'park.html'; break;
+      case 'levels': reset(); card = ctx.startMenu ? 'start' : 'menu'; page = 'levels'; pick = nextLevel(); break;
+      case 'chapter': pick = firstIn(Number(arg)); break;
+      case 'save': saveNow(); break;
+      case 'load': { const n = Number(arg), go = (): void => { if (!ctx.desk?.load(n)) toast('Αυτό το παιχνίδι δεν ανοίγει πια.', I.trash); }; if (!ctx.desk?.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το αποθηκευμένο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; break; }
+      case 'unsave': { const s = ctx.desk?.shelf.list().find((v) => v.n === Number(arg)); if (s) ask = { text: `Να σβήσουμε το αποθηκευμένο «${s.title}»; Δεν ξαναγυρίζει.`, yes: 'Ναι, σβήσε το', act: () => { ctx.desk!.shelf.remove(s.n); if (saving !== 'busy') saving = ''; } }; break; }
+      case 'games': ctx.toGames?.(); break;
       case 'goals': goalsFolded = !goalsFolded; break;
       case 'purse': money = !money; break;
       case 'first': { const v = firstSteps(st())[Number(arg)]; if (!v || v.ok) break; reset(); act(v.act); break; }
@@ -971,6 +988,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (e.ctrlKey || e.metaKey) {
       if (e.code === 'KeyZ') { e.preventDefault(); if (cardOff() && !ask) act(e.shiftKey ? 'redo' : 'undo'); }
       else if (e.code === 'KeyY') { e.preventDefault(); if (cardOff() && !ask) act('redo'); }
+      else if (e.code === 'KeyS' && ctx.desk) { e.preventDefault(); if (!ask && (!card || card === 'menu') && !e.repeat) { if (page !== 'saves' || !card) { act('menu'); page = 'saves'; } if (ctx.desk?.game() && ctx.desk.shelf.placeFor(ctx.desk.game()) !== null) saveNow(); draw(); } return; }
       return;
     }
     if (e.altKey) return;

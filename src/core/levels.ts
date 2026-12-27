@@ -1,5 +1,6 @@
 import type { Door, GameMap, GameState, HappeningKind, Illness, ItemType, Rect, RoomType, StaffRole } from './types.ts';
 import { ALL_ILLNESSES, ALL_ROOMS } from './catalog.ts';
+import { CITY, ISLAND, MOUNTAIN, TOWN } from './levels-more.ts';
 
 /** Something that must stand; `by` = and this person at work there. */
 export interface Need { make: 'desk' | 'land' | RoomType | Cosy; by?: StaffRole }
@@ -7,11 +8,11 @@ export interface Need { make: 'desk' | 'land' | RoomType | Cosy; by?: StaffRole 
 export type Cosy = Extract<ItemType, 'bench' | 'water_cooler' | 'plant_big'>;
 export const isCosy = (v: string): v is Cosy => v === 'bench' || v === 'water_cooler' || v === 'plant_big';
 /** Every level has one goal. */
-export type Goal = { kind: 'cured' | 'money' | 'reputation' | /** rooms found by research and built */ 'research'; n: number } | { kind: 'build'; /** counted together: each thing, and each person in it */ n: number; say: string; what: Need[] };
+export type Goal = { kind: 'cured' | 'money' | 'reputation' | /** rooms found by research and built */ 'research' | /** emergencies, epidemics and visits that went well */ 'handled' | /** staff with three stars */ 'trained'; n: number } | { kind: 'look'; /** cured of this illness */ look: Illness; n: number } | { kind: 'build'; /** counted together: each thing, and each person in it */ n: number; say: string; what: Need[] };
 const build = (say: string, ...what: Need[]): Goal => ({ kind: 'build', n: what.reduce((n, w) => n + (w.by ? 2 : 1), 0), say, what });
 export interface Level { /** stays the same for ever, for saves and stars; the number the player sees is levelNo */ id: number; name: string; /** one or two short sentences for a child */ intro: string; money: number; /** patients per minute at reputation 50 */ arrivals: number; goal: Goal; /** lost when reputation falls to this */ loseAt: number;
   /** rooms open from the start / to be found by research, in order */ rooms: RoomType[]; research: RoomType[]; illnesses: Illness[]; happenings: HappeningKind[];
-  /** machines wear out */ wear?: boolean; /** without it: the default map */ map?: GameMap; /** a short first lesson */ lesson?: boolean;
+  /** machines wear out */ wear?: boolean; /** without it: the default map */ map?: GameMap; /** at the start; without it 50 */ reputation?: number; /** played by night */ evening?: boolean; /** a short first lesson */ lesson?: boolean;
   /** stands there from the start, with staff */ ready?: { desk: [number, number]; rooms: [RoomType, Rect, Door][]; staff: StaffRole[] };
   /** minutes for 3 and for 2 stars; slower = 1 */ stars: [number, number] }
 
@@ -25,8 +26,7 @@ const plot = (type: RoomType, x: number): [RoomType, Rect, Door] => [type, { x, 
 
 const start: RoomType[] = ['gp', 'deflation', 'pharmacy'], second: RoomType[] = [...start, 'salon', 'wash', 'toilet'], third: RoomType[] = [...second, 'thaw', 'staffroom'], fourth: RoomType[] = [...third, 'scanner', 'training'];
 const ill1: Illness[] = ['patient_balloon', 'patient_spaghetti', 'patient_rainbow'], ill2: Illness[] = [...ill1, 'patient_flower', 'patient_jam', 'patient_spots'], ill3: Illness[] = [...ill2, 'patient_nose', 'patient_ice', 'patient_cloud'], ill4: Illness[] = [...ill3, 'patient_bunny'];
-/** In the order they are played. */
-export const LEVELS: Level[] = [
+const FIRST: Level[] = [
   { id: 11, name: 'Καλώς ήρθατε!', intro: 'Κάθε νοσοκομείο αρχίζει με μια ρεσεψιόν. Βάλε μία και πάρε κάποιον να χαιρετά τον κόσμο!', money: 2000, arrivals: 6, goal: build('Στήσε τη ρεσεψιόν', { make: 'desk', by: 'receptionist' }), loseAt: -1,
     rooms: [], research: [], illnesses: ['patient_balloon'], happenings: [], stars: [3, 6], lesson: true, map: tinyMap() },
   { id: 12, name: 'Το πρώτο ιατρείο', intro: 'Εδώ ο γιατρός βρίσκει τι έχει ο καθένας. Χτίσε ένα ιατρείο και πάρε έναν γιατρό!', money: 3500, arrivals: 6, goal: build('Χτίσε ιατρείο με γιατρό', { make: 'gp', by: 'doctor' }), loseAt: -1,
@@ -56,7 +56,21 @@ export const LEVELS: Level[] = [
   { id: 8, name: 'Ο μεγάλος χαμός', intro: 'Όλη η πόλη αρρώστησε μαζί! Χρειάζεσαι πολλά δωμάτια, πολύ προσωπικό και γρήγορα χέρια.', money: 20000, arrivals: 13, goal: { kind: 'cured', n: 300 }, loseAt: 0,
     rooms: ALL_ROOMS, research: [], illnesses: ALL_ILLNESSES, happenings: ['epidemic', 'emergency', 'vip'], wear: true, map: bigMap(), stars: [30, 42] },
 ];
+/** Places on the map of levels, in the order they are played. */
+export interface Chapter { name: string; about: string; levels: Level[] }
+export const CHAPTERS: Chapter[] = [
+  { name: 'Μαθαίνουμε', about: 'Μικρά μαθήματα, ένα πράγμα τη φορά', levels: FIRST.filter((l) => l.lesson) },
+  { name: 'Το πρώτο νοσοκομείο', about: 'Τώρα εσύ! Κάθε πίστα και λίγο πιο δύσκολη', levels: FIRST.filter((l) => !l.lesson) },
+  { name: 'Η μικρή πόλη', about: 'Γιορτές, τσίρκο και νυχτερινές βάρδιες', levels: TOWN },
+  { name: 'Το νησί', about: 'Ήλιος, άμμος και πολλή μαρμελάδα', levels: ISLAND },
+  { name: 'Το χιονισμένο βουνό', about: 'Φόρα σκουφάκι: εδώ όλοι παγώνουν', levels: MOUNTAIN },
+  { name: 'Η μεγάλη πόλη', about: 'Για πολύ έμπειρους διευθυντές', levels: CITY },
+];
+/** In the order they are played. */
+export const LEVELS: Level[] = CHAPTERS.flatMap((c) => c.levels);
 export const levelOf = (s: GameState): Level | null => LEVELS.find((l) => l.id === s.level?.id) ?? null;
+/** What has to be reached now. Without stress there are no emergencies to win, so patients count instead. */
+export const goalOf = (s: GameState, l: Level): Goal => (s.calm && l.goal.kind === 'handled' ? { kind: 'cured', n: l.goal.n * 20 } : l.goal);
 /** The number the player sees. */
 export const levelNo = (id: number): number => LEVELS.findIndex((l) => l.id === id) + 1;
 const stands = (s: GameState, { make }: Need): boolean => (make === 'desk' ? s.desks.length > 0 : isCosy(make) ? s.items.some((i) => i.type === make && i.roomId === null) : make === 'land' ? s.map.building.w * s.map.building.d > (levelOf(s)?.map ?? s.map).building.w * (levelOf(s)?.map ?? s.map).building.d : s.rooms.some((r) => r.type === make));
@@ -64,4 +78,4 @@ const manned = (s: GameState, { make }: Need): boolean => (make === 'desk' ? s.d
 /** Single steps of a building goal, in order. */
 export const steps = (s: GameState, what: Need[]): { need: Need; person: boolean; ok: boolean }[] => what.flatMap((need) => [{ need, person: false, ok: stands(s, need) }, ...(need.by ? [{ need, person: true, ok: manned(s, need) }] : [])]);
 /** How far a goal is; `now` may pass `n`. */
-export const progress = (s: GameState, g: Goal): number => (g.kind === 'build' ? steps(s, g.what).filter((v) => v.ok).length : g.kind === 'cured' ? s.stats.cured : g.kind === 'money' ? s.money ?? 0 : g.kind === 'research' ? levelOf(s)?.research.filter((t) => s.rooms.some((r) => r.type === t)).length ?? 0 : Math.floor(s.reputation));
+export const progress = (s: GameState, g: Goal): number => (g.kind === 'build' ? steps(s, g.what).filter((v) => v.ok).length : g.kind === 'cured' ? s.stats.cured : g.kind === 'money' ? s.money ?? 0 : g.kind === 'look' ? s.stats.byIllness[g.look] ?? 0 : g.kind === 'handled' ? s.stats.handled ?? 0 : g.kind === 'trained' ? s.people.filter((p) => p.kind === 'staff' && p.skill === 3 && p.activity !== 'leaving').length : g.kind === 'research' ? levelOf(s)?.research.filter((t) => s.rooms.some((r) => r.type === t)).length ?? 0 : Math.floor(s.reputation));

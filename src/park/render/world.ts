@@ -25,11 +25,14 @@ import type { CameraRig } from '../../camera';
 import { rideToWorld, type PoseOf } from '../../render/crowd';
 import { Batch, Inst, Toys, U, bakePieces } from '../../render/world-toy';
 import { buildGarden } from '../../render/world-garden';
-import { ATTRACTIONS, SCENERY, footprint, isRide, place } from '../core/catalog';
+import { ATTRACTIONS, SCENERY, footprint, isRide, place, statsOf } from '../core/catalog';
+import { sceneryRect, trackTiles } from '../core/paths';
 import { newPose, partPose, rideClock, seatPose } from '../core/motion';
 import { TICKS_PER_SECOND, TILE, type Attraction, type AttractionType, type Litter, type ParkState, type RideType, type Rot, type Scenery, type SceneryType } from '../core/types';
 import { buildParkLibrary, parkPlaceholder, type ParkBaked } from './park-toy';
 import { HALOS, POOLS, RIGS, SMOKE, idleOf, type Idle, type RigPart } from './park-rides';
+import { CAR_GAP, distanceAt, layoutOf, onTrack } from '../core/coaster';
+import { lookOf, trackGeometry } from './park-coaster';
 import { LAWN, buildFence, pathGeometry, pavingMaterial } from './park-ground';
 import { buildParkGlow, type Pool } from './park-glow';
 
@@ -45,6 +48,10 @@ export interface ParkWorld {
   idAt(ray: THREE.Ray): number | null;
   model(what: AttractionType | SceneryType): THREE.Object3D;
   pathPreview(tiles: readonly (readonly [number, number])[]): THREE.Mesh;
+  /** Rails of a coaster as a plain object, in the frame of its station; posts keep clear of what stands in the park when `id` is there. `from` = only what comes after this distance. */ trackModel(track: string, id?: number, from?: number): THREE.Object3D;
+  /** Shows a coaster with other rails than it has, its train `time` seconds into the run; null = as it is. */ draft(id: number | null, track?: string, time?: number): void;
+  /** Eyes of somebody in the front car as drawn now, the point of the rails they look at, and their up. false = no such train. */ trainView(id: number, eye: THREE.Vector3, look: THREE.Vector3, up: THREE.Vector3): boolean;
+  /** Seconds into the run of a coaster as drawn now, 0 = in the station; null = has no rails or is hidden. */ rideTime(id: number): number | null;
   setHighlight(id: number | null): void;
   setHidden(id: number | null): void;
   /** Little cloud, for the building tools. */ puff(x: number, z: number, size?: number): void;
@@ -55,7 +62,7 @@ export interface ParkWorld {
 interface Moving { rig: RigPart; inst: Inst }
 interface Kid { move: Idle; inst: Inst; local: THREE.Matrix4 }
 interface Placed { kind: 'attraction' | 'scenery'; id: number; type: AttractionType | SceneryType; sig: string; base: THREE.Matrix4; inv: THREE.Matrix4; box: THREE.Box3; insts: Inst[]; moving: Moving[]; kids: Kid[]; fill: Inst | null;
-  /** seconds into the run as drawn */ t: number; drawn: number; soot: number; smoke: number; broken: boolean; sign: Inst | null; on: number; act: number; shown: number }
+  /** seconds into the run as drawn */ t: number; drawn: number; soot: number; smoke: number; broken: boolean; sign: Inst | null; on: number; act: number; shown: number; /** coasters */ track: string; time: number; rails: string }
 
 const back = (v: number): number => { const x = Math.min(1, Math.max(0, v)) - 1; return 1 + 2.4 * x * x * x + 1.4 * x * x; };
 const POP = 0.5, PUFFS = 220, STARS = 40, HALO_MAX = 90, DROPS = 26;
@@ -102,11 +109,11 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
   let state: ParkState | null = null, rev = -1, first = true, mapSig = '', pathSig = '', garden: THREE.Group | null = null, gate: { x: number; z: number; rot: number } | null = null, gateInst: Inst[] = [];
   let hidden: number | null = null, lit: number | null = null, rebuildMs = 0, haloDirty = true, oldPaths: number[] = [];
   const things = new Map<number, Placed>(), litter = new Map<number, { inst: Inst; kids: Kid[]; go: number }>(), pops = new Map<Inst, { inst: Inst; t: number; fast: number }>();
-  const tmp = new THREE.Matrix4(), rot = new THREE.Matrix4(), rz = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pose = newPose(), localRay = new THREE.Ray();
+  const tmp = new THREE.Matrix4(), rot = new THREE.Matrix4(), rz = new THREE.Matrix4(), rx = new THREE.Matrix4(), v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), pose = newPose(), localRay = new THREE.Ray();
   const pop = (inst: Inst, delay = 0, fast = 1): void => { if (opts.still) return; inst.scale = 0; inst.touch(); pops.set(inst, { inst, t: -delay, fast }); };
   const kill = (inst: Inst): void => { pops.delete(inst); inst.batch.remove(inst); };
   const owner = (type: AttractionType | SceneryType): ParkBaked => lib.get(type);
-  const partMatrix = (rig: RigPart, t: number, n: number, out: THREE.Matrix4): THREE.Matrix4 => { const p = partPose(rig.part, rig.index, t, n, pose); return out.makeRotationY(p.yaw).premultiply(rz.makeRotationZ(p.roll)).setPosition(p.x, p.y, p.z); };
+  const partMatrix = (rig: RigPart, t: number, n: number, out: THREE.Matrix4, track = ''): THREE.Matrix4 => { const p = partPose(rig.part, rig.index, t, n, pose, track); out.makeRotationY(p.yaw); if (p.tilt) out.premultiply(rx.makeRotationX(p.tilt)); return out.premultiply(rz.makeRotationZ(p.roll)).setPosition(p.x, p.y, p.z); };
   const isPlace = (t: AttractionType | SceneryType): t is AttractionType => t in ATTRACTIONS;
   const rigOf = (t: AttractionType | SceneryType): RigPart[] => (isPlace(t) && isRide(t) ? RIGS[t as RideType] : []);
 
@@ -122,21 +129,40 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
     }
     return { insts, kids };
   };
+  /** May a post of coaster `a` stand here (frame of its station)? Not on paths or on scenery. */
+  const standing = (a: Attraction, s: ParkState) => (x: number, z: number): boolean => {
+    const [u, v] = place(ATTRACTIONS.coaster, a, x, z);
+    return !s.paths[Math.floor(v / TILE) * (s.map.w / TILE) + Math.floor(u / TILE)] && !s.scenery.some((i) => { const q = sceneryRect(i); return u > q.x - 0.4 && u < q.x + q.w + 0.4 && v > q.z - 0.4 && v < q.z + q.d + 0.4; });
+  };
   const put = (kind: Placed['kind'], o: Attraction | Scenery, sig: string, s: ParkState): Placed => {
     const def = kind === 'attraction' ? ATTRACTIONS[o.type as AttractionType] : SCENERY[o.type as SceneryType], [fw, fd] = footprint(def.w, def.d, o.rot);
     const onPath = kind === 'attraction' || s.paths[Math.floor(o.z / TILE) * (s.map.w / TILE) + Math.floor(o.x / TILE)];
     const base = new THREE.Matrix4().makeRotationY((o.rot * Math.PI) / 2).setPosition(o.x + fw / 2, onPath ? 0 : LAWN + 0.01, o.z + fd / 2), box = new THREE.Box3(), rigs = rigOf(o.type);
-    const { insts, kids } = addBody(owner(o.type), base, box, new Set(rigs.map((r) => r.node))), moving: Moving[] = [];
+    const { insts, kids } = addBody(owner(o.type), base, box, new Set(rigs.map((r) => r.node))), moving: Moving[] = [], track = (kind === 'attraction' && (o as Attraction).track) || '', train = o.type === 'coaster';
+    let rails = '';
+    if (train) { // rails stand where the station is; posts keep off paths and other things
+      const look = lookOf(o.id), free = standing(o as Attraction, s);
+      rails = `rails_${o.id}_${++railNo}`;
+      const near = trackGeometry(track, { look, free }), far = trackGeometry(track, { look, free, rough: true });
+      insts.push(toys.batch({ name: rails, solid: near, mid: null, far, glass: null, box: near.boundingBox!, local: new THREE.Matrix4(), kids: [] }).add(base));
+    }
     for (const r of rigs) {
-      const b = lib.part(o.type, r.node, r.variant), inst = toys.batch(b).add(tmp.multiplyMatrices(base, partMatrix(r, 0, 1, rot)));
+      const b = lib.part(o.type, r.node, train ? lookOf(o.id) : r.variant), inst = toys.batch(b).add(tmp.multiplyMatrices(base, partMatrix(r, 0, 1, rot, track)));
       box.union(b.box.clone().applyMatrix4(rot)); moving.push({ rig: r, inst }); insts.push(inst);
     }
     box.min.x = Math.max(box.min.x, -def.w / 2); box.max.x = Math.min(box.max.x, def.w / 2); box.min.z = Math.max(box.min.z, -def.d / 2); box.max.z = Math.min(box.max.z, def.d / 2); // what stands beside it can be picked too
     for (const i of insts) { i.phase = o.id * 1.3; i.highlight = o.id === lit ? 1 : 0; }
     const fill = kids.find((k) => k.inst.batch.baked.name === 'mv_bin_fill')?.inst ?? null;
-    return { kind, id: o.id, type: o.type, sig, base, inv: base.clone().invert(), box, insts, moving, kids, fill, t: 0, drawn: 0, soot: 0, smoke: 0, broken: false, sign: null, on: 1, act: 0, shown: -1 };
+    return { kind, id: o.id, type: o.type, sig, base, inv: base.clone().invert(), box, insts, moving, kids, fill, t: 0, drawn: 0, soot: 0, smoke: 0, broken: false, sign: null, on: 1, act: 0, shown: -1, track, time: kind === 'attraction' ? statsOf(o as Attraction).time : 0, rails };
   };
-  const clear = (p: Placed): void => { for (const i of p.insts) kill(i); if (p.sign) kill(p.sign); };
+  let railNo = 0, draft: { id: number; track: string; time: number } | null = null;
+  /** Changes when the rails do, or when something below them moves their posts. */
+  const railSig = (a: Attraction, s: ParkState): string => {
+    const W = s.map.w / TILE; let below = '';
+    for (const t of trackTiles(a)) if (t.lo > 1) below += s.paths[(t.z / TILE) * W + t.x / TILE] ? 'p' : s.scenery.some((i) => i.x < t.x + 2 && i.x + 6 > t.x && i.z < t.z + 2 && i.z + 6 > t.z) ? 's' : '.';
+    return `${a.track}|${below}`;
+  };
+  const clear = (p: Placed): void => { for (const i of p.insts) kill(i); if (p.sign) kill(p.sign); if (p.rails) toys.drop(p.rails); };
 
   const setMap = (s: ParkState): void => {
     const m = s.map, A = m.area;
@@ -169,15 +195,16 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       oldPaths = [...s.paths];
     }
     const seen = new Set<number>(), old = new Map(things);
-    for (const [kind, list] of [['attraction', s.attractions], ['scenery', s.scenery]] as const) for (const o of list) {
+    for (const [kind, list] of [['attraction', s.attractions], ['scenery', s.scenery]] as const) for (const real of list) {
+      const o = draft?.id === real.id ? { ...(real as Attraction), track: draft.track } : real;
       if (o.id === hidden) continue;
       seen.add(o.id);
-      const path = kind === 'scenery' && s.paths[Math.floor(o.z / TILE) * W + Math.floor(o.x / TILE)], sig = `${o.type}|${o.x}|${o.z}|${o.rot}|${path ? 1 : 0}`, was = things.get(o.id);
+      const path = kind === 'scenery' && s.paths[Math.floor(o.z / TILE) * W + Math.floor(o.x / TILE)], sig = `${o.type}|${o.x}|${o.z}|${o.rot}|${path ? 1 : 0}|${kind === 'attraction' && o.type === 'coaster' ? railSig(o as Attraction, s) : ''}`, was = things.get(o.id);
       if (was?.sig === sig) continue;
       if (was) clear(was);
       const p = put(kind, o, sig, s);
       things.set(o.id, p);
-      if (first || opts.still) continue;
+      if (first || opts.still || was?.type === 'coaster') continue; // only its rails changed
       // big things rise piece by piece: the body first, then whatever moves on it
       const def = kind === 'attraction' ? ATTRACTIONS[o.type as AttractionType] : SCENERY[o.type as SceneryType], [fw, fd] = footprint(def.w, def.d, o.rot), big = fw * fd > 30, x = o.x + fw / 2, z = o.z + fd / 2, fast = big ? 0.75 : 1.1;
       p.insts.forEach((i) => pop(i, 0, fast));
@@ -199,10 +226,11 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
   const runThing = (p: Placed, a: Attraction, dt: number, real: number, alpha: number): void => {
     const def = ATTRACTIONS[p.type as AttractionType], ride = p.moving.length > 0;
     if (ride) {
-      const t = rideClock(a, def.time, alpha, TICKS_PER_SECOND);
-      if (a.phase === 'running') p.t = t;
-      else if (p.t > 0) p.t = p.t > def.time - 0.4 ? 0 : p.t + dt * 2.5 > def.time ? 0 : p.t + dt * 2.5; // stopped early: runs out quickly but softly
-      if (p.t !== p.drawn) { p.drawn = p.t; for (const m of p.moving) m.inst.set(tmp.multiplyMatrices(p.base, partMatrix(m.rig, p.t, def.time, rot))); }
+      const t = rideClock(a, p.time, alpha, TICKS_PER_SECOND);
+      if (draft?.id === p.id) p.t = draft.time;
+      else if (a.phase === 'running') p.t = t;
+      else if (p.t > 0) p.t = p.t > p.time - 0.4 ? 0 : p.t + dt * 2.5 > p.time ? 0 : p.t + dt * 2.5; // stopped early: runs out quickly but softly
+      if (p.t !== p.drawn) { p.drawn = p.t; for (const m of p.moving) m.inst.set(tmp.multiplyMatrices(p.base, partMatrix(m.rig, p.t, p.time, rot, p.track))); }
     }
     const busy = a.open && !a.broken && (ride ? a.phase === 'running' : a.seats.some((x) => x !== null)) ? 1 : 0;
     p.act += (busy - p.act) * (1 - Math.exp(-dt * 3));
@@ -245,12 +273,19 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
     }
     for (; n < drops.length; n++) if (drops[n].scale) { drops[n].scale = 0; drops[n].touch(); }
   };
+  /** distance to the rails along the ray, Infinity = passes them by */
+  const railHit = (p: Placed, ray: THREE.Ray): number => {
+    const { line, count } = layoutOf(p.track), o = ray.origin, d = ray.direction; let near = Infinity;
+    for (let i = 0; i <= count; i += 3) { const a = i * 9, x = line[a] - o.x, y = line[a + 1] - o.y, z = line[a + 2] - o.z, t = x * d.x + y * d.y + z * d.z; if (t > 0 && t < near && Math.hypot(x - d.x * t, y - d.y * t, z - d.z * t) < 0.75) near = t; }
+    return near;
+  };
   const pick = (ray: THREE.Ray, only?: Placed['kind']): Placed | null => {
     let best: Placed | null = null, bd = Infinity;
     for (const p of things.values()) {
       if (only && p.kind !== only) continue;
       const hit = localRay.copy(ray).applyMatrix4(p.inv).intersectBox(p.box, v);
       if (hit) { const d = hit.distanceTo(localRay.origin); if (d < bd) { bd = d; best = p; } }
+      if (p.rails) { const d = railHit(p, localRay); if (d < bd) { bd = d; best = p; } }
     }
     return best;
   };
@@ -274,7 +309,7 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       const p = person.attractionId == null ? undefined : things.get(person.attractionId);
       if (!p?.moving.length || person.seat == null) return false;
       const type = p.type as RideType, e = p.base.elements;
-      return rideToWorld(seatPose(type, person.seat, p.t, ATTRACTIONS[type].time, pose), e[12], e[14], Math.round(Math.atan2(e[8], e[0]) / (Math.PI / 2)), out);
+      return rideToWorld(seatPose(type, person.seat, p.t, p.time, pose, p.track), e[12], e[14], Math.round(Math.atan2(e[8], e[0]) / (Math.PI / 2)), out);
     },
     update(real, dt, camera, glow, evening, alpha = 1) {
       if (!state) return;
@@ -341,6 +376,21 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       for (const r of rigs) plainMesh(lib.part(what, r.node, r.variant), partMatrix(r, 0, 1, new THREE.Matrix4()), g);
       return g;
     },
+    trackModel(track, id, from) {
+      const o = new THREE.Group(), a = state?.attractions.find((q) => q.id === id);
+      plainMesh({ solid: trackGeometry(track, { look: lookOf(id ?? 0), from, free: a && state ? standing(a, state) : undefined }), glass: null } as ParkBaked, new THREE.Matrix4(), o); return o;
+    },
+    draft(id, track = '', time = 0) {
+      const old = draft; draft = id === null ? null : { id, track, time };
+      if (state && (old?.id !== draft?.id || old?.track !== draft?.track)) rebuild(state);
+    },
+    trainView(id, eye, look, up) {
+      const p = things.get(id); if (!p || p.type !== 'coaster') return false;
+      const l = layoutOf(p.track), s = distanceAt(l, p.t) + CAR_GAP, at = (q: ReturnType<typeof onTrack>, o: THREE.Vector3): THREE.Vector3 => o.set(q.x, q.y, q.z).applyMatrix4(p.base);
+      at(onTrack(l, s, 0, 1.95, 1.15, pose), eye); at(onTrack(l, s, 0, 2.95, 1.15, pose), up).sub(eye).normalize(); at(onTrack(l, s + 6.5, 0, 0.75, 0, pose), look);
+      return true;
+    },
+    rideTime(id) { const p = things.get(id); return p?.track ? p.t : null; },
     pathPreview(tiles) {
       const has = new Set(tiles.map(([x, z]) => `${x / TILE},${z / TILE}`)), W = Math.max(1, ...tiles.map(([x]) => x / TILE + 1)), D = Math.max(1, ...tiles.map(([, z]) => z / TILE + 1)), grid = Array.from({ length: W * D }, (_, i) => (has.has(`${i % W},${Math.floor(i / W)}`) ? 1 : 0));
       const m = new THREE.Mesh(pathGeometry(grid, W, D).paving, new THREE.MeshStandardMaterial({ color: P.cream, roughness: 0.8 })); m.position.y = 0.05; return m;

@@ -1,9 +1,10 @@
 import type { Attraction, AttractionType, Carry, Clip, Litter, ParkActivity, ParkApi, ParkCheck, ParkCommand, ParkEvent, ParkLook, ParkMap, ParkPerson, ParkProblem, ParkState, ParkThought, RideType, Scenery, StaffRole, Visitor } from './types.ts';
 import { TICKS_PER_SECOND, TILE } from './types.ts';
-import { ATTRACTIONS, PATH_PRICE, SCENERY, STAFF, THOUGHT_OF, isRide, place } from './catalog.ts';
-import { FREE_ARRIVALS, PARK_LEVELS, parkLevelOf, parkMap, parkProgress } from './levels.ts';
+import { ATTRACTIONS, PATH_PRICE, SCENERY, STAFF, TALL, THOUGHT_OF, complete, isRide, place, statsOf } from './catalog.ts';
+import { PIECES, RAIL, ROOM, closeTrack, courseOf, trackPrice, type Piece } from './coaster.ts';
+import { FREE_ARRIVALS, PARK_LEVELS, allowed, parkLevelOf, ridesHere, parkMap, parkProgress } from './levels.ts';
 import { newPose, rideClock, seatPose } from './motion.ts';
-import { PathGrid, attractionRect, fixedTiles, frontOf, makeLines, overlaps, sceneryRect, tileIndex, wayToSeat, type P3 } from './paths.ts';
+import { PathGrid, attractionRect, fixedTiles, frontOf, makeLines, overlaps, sceneryRect, tileIndex, tileUnder, trackTiles, wayToSeat, type P3 } from './paths.ts';
 import { BODY, inRect } from '../../core/grid.ts';
 import { resale } from '../../core/catalog.ts';
 
@@ -49,7 +50,7 @@ interface Seat { item: number; spot: number; x: number; z: number; yaw: number; 
 /** For saves: what the renderer knows how to draw. */
 const LOOKS: ParkLook[] = ['visitor_boy', 'visitor_girl', 'visitor_dad', 'visitor_grandma', 'cleaner', 'handyman', 'mascot'], CLIPS: Clip[] = ['Idle', 'Walking_A', 'Sit_Chair_Idle', 'Interact', 'Use_Item', 'Cheer', 'Hit_A'];
 const ACTIVITIES: ParkActivity[] = ['arriving', 'walking', 'queueing', 'boarding', 'riding', 'buying', 'eating', 'sitting', 'dizzy', 'toilet', 'leaving', 'idle', 'sweeping', 'repairing', 'entertaining'];
-const THOUGHTS: ParkThought[] = ['heart', 'star', 'question', 'clock', 'sleep', 'wrench', 'toilet', 'hungry', 'thirsty', 'dizzy', 'expensive', 'litter', 'balloon', 'broom', 'home', 'scared', 'bored', 'carousel', 'ferris_wheel', 'teacups', 'pirate_ship', 'bumper_cars'];
+const THOUGHTS: ParkThought[] = ['heart', 'star', 'question', 'clock', 'sleep', 'wrench', 'toilet', 'hungry', 'thirsty', 'dizzy', 'expensive', 'litter', 'balloon', 'broom', 'home', 'scared', 'bored', 'carousel', 'ferris_wheel', 'teacups', 'pirate_ship', 'bumper_cars', 'coaster'];
 const OK: ParkCheck = { ok: true };
 const fail = (problem: ParkProblem, cells?: [number, number][]): ParkCheck => (cells ? { ok: false, problem, cells } : { ok: false, problem });
 const PI2 = Math.PI * 2;
@@ -63,6 +64,15 @@ const cellsOf = (r: { x: number; z: number; w: number; d: number }) => Array.fro
 /** Point of an attraction's own frame in the world, with height. */
 const at3 = (a: Attraction, x: number, z: number, y = 0): P3 => { const [wx, wz] = place(ATTRACTIONS[a.type], a, x, z); return [wx, y, wz]; };
 const pose = newPose();
+/** What a new track costs in place of the old one: half back for what goes. */
+function trackCost(was: string, now: string): number {
+  const n = new Map<string, number>(); let sum = 0;
+  for (const c of now) n.set(c, (n.get(c) ?? 0) + 1);
+  for (const c of was) n.set(c, (n.get(c) ?? 0) - 1);
+  let back = 0;
+  for (const [c, k] of n) { const p = PIECES[c as Piece]?.price ?? 0; if (k > 0) sum += k * p; else back -= k * p; }
+  return sum - resale(back);
+}
 
 export class Park implements ParkApi {
   readonly state: ParkState;
@@ -98,6 +108,8 @@ export class Park implements ParkApi {
   private look = new Map<number, number>();
   /** entertainers at work */
   private shows: [number, number][] = [];
+  /** rails over each tile */
+  private rails = new Map<number, { id: number; lo: number; hi: number }[]>();
   /** how many were sent to each cell during one change of the paths */
   private spread = new Map<number, number>();
 
@@ -119,6 +131,8 @@ export class Park implements ParkApi {
     const w = g.w, R = this.reach, ok = (x: number, z: number) => !!R[g.cell(x, z)] && g.clear(x, z);
     this.head = new Int32Array(w * g.d); this.crowd = new Uint16Array(w * g.d / 4);
     this.fronts.clear(); this.seats = []; this.bins = [];
+    this.rails.clear();
+    for (const a of s.attractions) for (const t of trackTiles(a)) { const k = tileIndex(s.map, t.x, t.z), l = this.rails.get(k), r = { id: a.id, lo: t.lo, hi: t.hi }; if (l) l.push(r); else this.rails.set(k, [r]); }
     const keep = new Set<number>(), round = (x: number, z: number) => { for (const [a, b] of [[-0.3, 0], [0.3, 0], [0, -0.3], [0, 0.3]]) keep.add(g.cell(x + a, z + b)); };
     for (const a of s.attractions) {
       const entry = frontOf(g, R, a, 'entry'), exit = frontOf(g, R, a, 'exit') ?? entry, def = ATTRACTIONS[a.type], [ex, ez] = def.exit;
@@ -150,6 +164,30 @@ export class Park implements ParkApi {
   private plan(): Plan { const s = this.state; return { paths: [...s.paths], attractions: s.attractions.map((a) => ({ ...a, queue: [], seats: a.seats.map(() => null) })), scenery: s.scenery.map((i) => ({ ...i })) }; }
   reachable(id: number): boolean { return !!this.fronts.get(id)?.entry; }
 
+  /** May these rails stand here? `id` = the coaster they belong to, whose old rails do not count. */
+  private trackFits(a: Pick<Attraction, 'type' | 'x' | 'z' | 'rot' | 'track'>, id: number): ParkCheck {
+    if (typeof a.track !== 'string' || courseOf(a.track).problem) return fail('badTrack');
+    const bad: Partial<Record<ParkProblem, [number, number][]>> = {};
+    for (const t of trackTiles(a)) { const k = this.railInTheWay(t, id); if (k) (bad[k] ??= []).push(...cellsOf({ x: t.x, z: t.z, w: 2, d: 2 })); }
+    for (const k of ['outside', 'overlapsAttraction', 'overlapsPath', 'overlapsScenery'] as const) if (bad[k]) return fail(k, bad[k]);
+    return OK;
+  }
+  /** What stops rails at this height over this tile, or null. */
+  private railInTheWay(t: { x: number; z: number; lo: number; hi: number }, id: number): ParkProblem | null {
+    const s = this.state, A = s.map.area, q = { x: t.x, z: t.z, w: 2, d: 2 };
+    if (t.x < A.x || t.z < A.z || t.x + 2 > A.x + A.w || t.z + 2 > A.z + A.d) return 'outside';
+    if (s.attractions.some((o) => o.id !== id && overlaps(attractionRect(o), q)) || this.rails.get(tileIndex(s.map, t.x, t.z))?.some((r) => r.id !== id && r.lo < t.hi + ROOM && t.lo < r.hi + ROOM)) return 'overlapsAttraction';
+    if (t.lo < ROOM && s.paths[tileIndex(s.map, t.x, t.z)]) return 'overlapsPath';
+    return s.scenery.some((o) => t.lo + RAIL < TALL[o.type] + 0.5 && overlaps(sceneryRect(o), q)) ? 'overlapsScenery' : null;
+  }
+  /** The letters that bring this track of coaster `id` back into its station past everything that stands there, or null. */
+  wayHome(id: number, track: string): string | null {
+    const a = this.state.attractions.find((q) => q.id === id), seen = new Map<string, boolean>(); if (a?.type !== 'coaster') return null;
+    return closeTrack(track, (u) => { const k = `${u.i},${u.j},${u.lo},${u.hi}`; let ok = seen.get(k); if (ok === undefined) seen.set(k, (ok = !this.railInTheWay(tileUnder(a, u), id))); return ok; });
+  }
+  /** Is there room for something `tall` under the rails over this cell? */
+  private underRails(x: number, z: number, tall: number): boolean { return !this.rails.get(tileIndex(this.state.map, x, z))?.some((r) => r.lo + RAIL < tall); }
+
   /** Works out what a building command would give, without touching anything. */
   private propose(c: ParkCommand, id: number): Trial {
     const s = this.state, map = s.map, A = map.area, done = (check: ParkCheck, plan: Plan | null = null): Trial => ({ check, plan, grid: null, reach: null }), int = Number.isInteger;
@@ -168,7 +206,7 @@ export class Park implements ParkApi {
           if (x >= 0 && z >= 0 && x < map.w && z < map.d && this.fixed.has(i)) { if (!v) note(inside(q) ? 'gateBlocked' : 'outside', x, z); continue; }
           if (!inside(q)) { note('outside', x, z); continue; }
           if (p.paths[i] === v) continue;
-          if (v && s.attractions.some((a) => overlaps(attractionRect(a), q))) { note('overlapsAttraction', x, z); continue; }
+          if (v && (s.attractions.some((a) => overlaps(attractionRect(a), q)) || !this.underRails(x, z, ROOM + RAIL))) { note('overlapsAttraction', x, z); continue; }
           if (v && s.scenery.some((o) => !SCENERY[o.type].onPath && overlaps(sceneryRect(o), q))) { note('overlapsScenery', x, z); continue; }
           p.paths[i] = v; news++;
         }
@@ -179,10 +217,12 @@ export class Park implements ParkApi {
       case 'buildAttraction': case 'placeScenery': {
         const big = c.type === 'buildAttraction';
         if (!Object.hasOwn(big ? ATTRACTIONS : SCENERY, c.what)) return done(fail('notFound'));
+        if (c.type === 'buildAttraction' && !allowed(s, c.what)) return done(fail('notNow'));
         if (![c.x, c.z].every((n) => int(n) && (!big || n % 2 === 0)) || ![0, 1, 2, 3].includes(c.rot)) return done(fail('outside'));
         const r = c.type === 'buildAttraction' ? attractionRect({ type: c.what, x: c.x, z: c.z, rot: c.rot }) : sceneryRect({ type: c.what, x: c.x, z: c.z, rot: c.rot }), all = cellsOf(r);
         if (!inside(r)) return done(fail('outside', all.filter(([x, z]) => !inRect(A, x, z))));
-        let hit = all.filter(([x, z]) => s.attractions.some((a) => inRect(attractionRect(a), x, z)));
+        const tall = c.type === 'placeScenery' ? TALL[c.what] + 0.5 : Infinity;
+        let hit = all.filter(([x, z]) => s.attractions.some((a) => inRect(attractionRect(a), x, z)) || !this.underRails(x, z, tall));
         if (hit.length) return done(fail('overlapsAttraction', hit));
         const way = all.filter(([x, z]) => isPath(x, z)), onPath = c.type === 'placeScenery' && SCENERY[c.what].onPath;
         if (way.length && !onPath) return done(fail('overlapsPath', way));
@@ -190,9 +230,16 @@ export class Park implements ParkApi {
         if ((hit = way.filter(([x, z]) => this.fixed.has(tileIndex(map, x, z)))).length) return done(fail('gateBlocked', hit));
         const p = this.plan();
         if (c.type === 'placeScenery') { p.scenery.push({ id, type: c.what, x: c.x, z: c.z, rot: c.rot, full: 0 }); return way.length ? this.trial(p, way) : done(OK, p); }
-        const def = ATTRACTIONS[c.what];
-        p.attractions.push({ id, type: c.what, x: c.x, z: c.z, rot: c.rot, open: true, price: def.ticket, queue: [], seats: Array.from({ length: def.seats }, () => null), phase: 'loading', since: 0, wear: 0, broken: false, served: 0, earned: 0 });
+        const def = ATTRACTIONS[c.what], more = c.what === 'coaster' ? { track: c.track ?? '' } : {};
+        if (c.what === 'coaster' && c.track) { const k = this.trackFits({ type: c.what, x: c.x, z: c.z, rot: c.rot, track: c.track }, id); if (!k.ok) return done(k); }
+        p.attractions.push({ id, type: c.what, x: c.x, z: c.z, rot: c.rot, ...more, open: true, price: statsOf({ type: c.what, ...more }).ticket, queue: [], seats: Array.from({ length: def.seats }, () => null), phase: 'loading', since: 0, wear: 0, broken: false, served: 0, earned: 0 });
         return done(OK, p);
+      }
+      case 'setTrack': {
+        const a = s.attractions.find((q) => q.id === c.id); if (a?.type !== 'coaster') return done(fail('notFound'));
+        const p = this.plan(), k = this.trackFits({ type: a.type, x: a.x, z: a.z, rot: a.rot, track: c.track }, a.id);
+        if (k.ok) p.attractions.find((q) => q.id === c.id)!.track = c.track;
+        return done(k, k.ok ? p : null);
       }
       case 'removeAttraction': {
         if (!s.attractions.some((a) => a.id === c.id)) return done(fail('notFound'));
@@ -243,10 +290,15 @@ export class Park implements ParkApi {
     for (const i of plan.scenery) if (!was.has(i.id)) this.events.push({ type: 'built', id: i.id });
     // people first let go of what is about to disappear, so that no list is left with them
     const lost = new Set<number>();
-    for (const p of s.people) if (p.attractionId !== null && !kept.has(p.attractionId)) lost.add(p.id);
+    const other = new Set(plan.attractions.filter((a) => { const o = old.get(a.id); return o && o.track !== a.track; }).map((a) => a.id));
+    for (const p of s.people) if (p.attractionId !== null && (!kept.has(p.attractionId) || other.has(p.attractionId))) lost.add(p.id);
     s.paths.splice(0, s.paths.length, ...plan.paths);
     s.attractions.splice(0, s.attractions.length, ...next);
     s.scenery.splice(0, s.scenery.length, ...plan.scenery.map((i) => was.get(i.id) ?? { ...i }));
+    for (const a of plan.attractions) if (other.has(a.id)) { // a changed track: everybody off, and the usual price follows the ride
+      const o = old.get(a.id)!, usual = o.price === statsOf(o).ticket; o.track = a.track; o.phase = 'loading'; o.since = 0;
+      if (usual) o.price = statsOf(o).ticket;
+    }
     if (s.repairs) { s.repairs = s.repairs.filter((id) => kept.has(id)); if (!s.repairs.length) delete s.repairs; }
     s.layoutRev++;
     if (t.grid) this.rebuild(t.grid, t.reach!); else this.rebuild();
@@ -277,9 +329,10 @@ export class Park implements ParkApi {
         for (const t of c.tiles ?? []) { const [x, z] = t ?? []; if (inRect(s.map.area, x, z)) { const i = tileIndex(s.map, x, z); if (s.paths[i] !== v && !this.fixed.has(i)) set.add(i); } }
         return v ? set.size * PATH_PRICE : -set.size * resale(PATH_PRICE) || 0;
       }
-      case 'buildAttraction': return ATTRACTIONS[c.what]?.price ?? 0;
+      case 'buildAttraction': return (ATTRACTIONS[c.what]?.price ?? 0) + (c.what === 'coaster' ? trackPrice(c.track ?? '') : 0);
+      case 'setTrack': { const a = s.attractions.find((q) => q.id === c.id); return a?.type === 'coaster' && typeof c.track === 'string' ? trackCost(a.track ?? '', c.track) : 0; }
       case 'placeScenery': return SCENERY[c.what]?.price ?? 0;
-      case 'removeAttraction': { const a = s.attractions.find((q) => q.id === c.id); return a ? -resale(ATTRACTIONS[a.type].price) : 0; }
+      case 'removeAttraction': { const a = s.attractions.find((q) => q.id === c.id); return a ? -resale(ATTRACTIONS[a.type].price + trackPrice(a.track ?? '')) : 0; }
       case 'removeScenery': { const i = s.scenery.find((q) => q.id === c.id); return i ? -resale(SCENERY[i.type].price) : 0; }
       case 'hire': return STAFF[c.role]?.price ?? 0;
       default: return 0;
@@ -292,7 +345,7 @@ export class Park implements ParkApi {
   check(c: ParkCommand): ParkCheck {
     const s = this.state;
     switch (c?.type) {
-      case 'buildPath': case 'removePath': case 'buildAttraction': case 'removeAttraction': case 'placeScenery': case 'removeScenery': return this.priced(c, this.propose(c, s.nextId).check);
+      case 'buildPath': case 'removePath': case 'buildAttraction': case 'setTrack': case 'removeAttraction': case 'placeScenery': case 'removeScenery': return this.priced(c, this.propose(c, s.nextId).check);
       case 'hire': return this.priced(c, !Object.hasOwn(STAFF, c.role) ? fail('notFound') : s.people.length >= MAX_PEOPLE + 60 ? fail('notNow') : OK);
       case 'fire': return this.byId.get(c.id)?.kind === 'staff' ? OK : fail('notFound');
       case 'setOpen': return s.attractions.some((a) => a.id === c.id) ? OK : fail('notFound');
@@ -311,7 +364,7 @@ export class Park implements ParkApi {
   do(c: ParkCommand): ParkCheck {
     const s = this.state, own = (id: number) => s.attractions.find((a) => a.id === id)!;
     switch (c?.type) {
-      case 'buildPath': case 'removePath': case 'buildAttraction': case 'removeAttraction': case 'placeScenery': case 'removeScenery': {
+      case 'buildPath': case 'removePath': case 'buildAttraction': case 'setTrack': case 'removeAttraction': case 'placeScenery': case 'removeScenery': {
         const plan = this.plan(), t = this.propose(c, s.nextId), k = this.priced(c, t.check);
         if (!k.ok || !t.plan) return k;
         const back = this.cost(c);
@@ -452,7 +505,7 @@ export class Park implements ParkApi {
   }
   private tileOf(x: number, z: number) { return tileIndex(this.state.map, Math.floor(x), Math.floor(z)); }
   /** Working, open and joined to the gate. A mechanic at a ride holds it for a moment, but people keep their places. */
-  private usable(a: Attraction) { return a.open && !a.broken && this.reachable(a.id); }
+  private usable(a: Attraction) { return a.open && !a.broken && this.reachable(a.id) && complete(a); }
   private fixer(id: number): ParkPerson | undefined { return this.state.people.find((p) => p.role === 'mechanic' && p.attractionId === id); }
 
   /** What next? Weighs everything that is open against taste, needs, distance, waiting and price. */
@@ -465,7 +518,7 @@ export class Park implements ParkApi {
     let best: Attraction | null = null, bs = 0, dear: Attraction | null = null, any = false; // any = something for them, but the line is full
     for (const a of s.attractions) {
       if (!this.usable(a)) continue;
-      const def = ATTRACTIONS[a.type], ride = isRide(a.type), [fx, fz] = this.fronts.get(a.id)!.entry!, room = this.lines.get(a.id)!.length, n = a.queue.length + (this.coming.get(a.id) ?? 0);
+      const def = statsOf(a), ride = isRide(a.type), [fx, fz] = this.fronts.get(a.id)!.entry!, room = this.lines.get(a.id)!.length, n = a.queue.length + (this.coming.get(a.id) ?? 0);
       if (n >= room) { any ||= ride; continue; }
       let score: number;
       if (ride) {
@@ -489,7 +542,7 @@ export class Park implements ParkApi {
     this.enter(p, b, 'wander');
   }
   /** Highest price this visitor pays here; a famous park may ask for more. */
-  private worth(b: Brain, a: Attraction) { return ATTRACTIONS[a.type].ticket * b.gives * (0.85 + this.state.rating / 250) + 0.5; }
+  private worth(b: Brain, a: Attraction) { return statsOf(a).ticket * b.gives * (0.85 + this.state.rating / 250) + 0.5; }
   private findSeat(p: ParkPerson, b: Brain): boolean {
     let best: Seat | null = null, bd = 24;
     for (const q of this.seats) { const d = Math.hypot(q.ax - p.x, q.az - p.z); if (d < bd && !this.taken(q.item, q.spot)) { bd = d; best = q; } }
@@ -661,7 +714,7 @@ export class Park implements ParkApi {
     return false;
   }
   private charge(p: ParkPerson, a: Attraction) {
-    const v = p.visitor!; a.served++;
+    const v = p.visitor!; a.served++; if (!isRide(a.type)) this.state.stats.sold = (this.state.stats.sold ?? 0) + 1; else if (a.type === 'coaster') this.state.stats.coaster = (this.state.stats.coaster ?? 0) + 1;
     const amount = Math.min(a.price, v.money); // dearer since they were called up: nobody pays more than they have
     if (amount <= 0) return;
     v.money -= amount; v.spent += amount; a.earned += amount;
@@ -685,7 +738,7 @@ export class Park implements ParkApi {
     const s = this.state, held = new Set<number>();
     for (const p of s.people) if (p.role === 'mechanic' && p.attractionId !== null) { const b = this.brains.get(p.id)!; if (b.st === 'fix' || (b.st === 'toJob' && b.mode === 'still')) held.add(p.attractionId); }
     for (const a of s.attractions) {
-      const def = ATTRACTIONS[a.type], w = this.works.get(a.id)!, line = this.lines.get(a.id)!, f = this.fronts.get(a.id)!;
+      const def = statsOf(a), w = this.works.get(a.id)!, line = this.lines.get(a.id)!, f = this.fronts.get(a.id)!;
       a.since++; if (w.gap > 0) w.gap--;
       if (!this.usable(a)) for (const id of [...a.queue]) { const p = this.byId.get(id)!, b = this.brains.get(id)!; this.tell(b, a.broken ? 'wrench' : 'question', 4); this.feel(p, -0.02); this.send(p, b, 'choose'); }
       else if (a.queue.length > line.length) for (const id of a.queue.slice(line.length)) this.send(this.byId.get(id)!, this.brains.get(id)!, 'choose'); // the line got shorter
@@ -706,8 +759,8 @@ export class Park implements ParkApi {
           const seat = this.seatFor(a), b = this.brains.get(p.id)!, type = a.type as RideType;
           a.queue.shift(); a.seats[seat] = p.id; b.slot = -1; w.gap = 6; this.charge(p, a); on.push(p.id);
           this.enter(p, b, 'board');
-          const way = wayToSeat(type, seat, def.entry[0]).map(([x, y, z]) => at3(a, x, z, y));
-          this.glide(b, way, 'ride', seatPose(type, seat, 0, def.time, pose).yaw + a.rot * Math.PI / 2);
+          const way = wayToSeat(type, seat, def.entry[0], a.track).map(([x, y, z]) => at3(a, x, z, y));
+          this.glide(b, way, 'ride', seatPose(type, seat, 0, def.time, pose, a.track).yaw + a.rot * Math.PI / 2);
         }
         if (on.length && on.every((id) => { const b = this.brains.get(id)!; return b.st === 'ride' && b.timer > 8; }) && (on.length === a.seats.length || w.wait > 16 * T || held.has(a.id) || (w.wait > 7 * T && !a.queue.length))) { a.phase = 'running'; a.since = 0; w.wait = 0; this.events.push({ type: 'rideStart', id: a.id }); }
       } else if (a.phase === 'running') {
@@ -732,15 +785,15 @@ export class Park implements ParkApi {
   /** Low seats first (the gondolas at the bottom of the wheel), otherwise anywhere. */
   private seatFor(a: Attraction): number {
     let best = -1, bs = Infinity;
-    a.seats.forEach((id, i) => { if (id !== null) return; const v = Math.round(seatPose(a.type as RideType, i, 0, ATTRACTIONS[a.type].time, pose).y * 10) * 10 + this.random(); if (v < bs) { bs = v; best = i; } });
+    a.seats.forEach((id, i) => { if (id !== null) return; const v = Math.round(seatPose(a.type as RideType, i, 0, statsOf(a).time, pose, a.track).y * 10) * 10 + this.random(); if (v < bs) { bs = v; best = i; } });
     return best;
   }
   private seatAt(p: ParkPerson, a: Attraction, i: number) {
-    const n = ATTRACTIONS[a.type].time; seatPose(a.type as RideType, i, rideClock(a, n), n, pose);
+    const n = statsOf(a).time; seatPose(a.type as RideType, i, rideClock(a, n), n, pose, a.track);
     [p.x, p.y, p.z] = at3(a, pose.x, pose.z, pose.y); p.yaw = p.pyaw + turn(p.pyaw, pose.yaw + a.rot * Math.PI / 2);
   }
   private getOff(p: ParkPerson, a: Attraction, i: number) {
-    const v = p.visitor!, b = this.brains.get(p.id)!, def = ATTRACTIONS[a.type], back = wayToSeat(a.type as RideType, i, def.exit[0]).reverse().slice(1).map(([x, y, z]) => at3(a, x, z, y)), f = this.fronts.get(a.id)!.exit ?? this.nearest(p.x, p.z);
+    const v = p.visitor!, b = this.brains.get(p.id)!, def = statsOf(a), back = wayToSeat(a.type as RideType, i, def.exit[0], a.track).reverse().slice(1).map(([x, y, z]) => at3(a, x, z, y)), f = this.fronts.get(a.id)!.exit ?? this.nearest(p.x, p.z);
     v.rides++; this.state.stats.rides++; b.been.push(a.id); p.seat = null;
     this.feel(p, 0.05 + def.excitement * 0.018 * (0.6 + 0.4 * def.intensity / v.maxIntensity));
     v.nausea = Math.min(1, v.nausea + def.nausea / 10 * (1.25 - v.maxNausea / 12) * (0.7 + this.random() * 0.5) * (v.hunger < 0.12 ? 1.5 : 1));
@@ -878,7 +931,7 @@ export class Park implements ParkApi {
       const amount = Math.min(s.money!, staff.reduce((n, p) => n + STAFF[p.role!].wage, 0));
       if (amount > 0) { this.pay(amount); this.events.push({ type: 'wages', amount }); }
     }
-    const rides = s.attractions.filter((a) => isRide(a.type)), fit = rides.filter((a) => this.reachable(a.id));
+    const rides = s.attractions.filter((a) => isRide(a.type) && complete(a)), fit = rides.filter((a) => this.reachable(a.id));
     const need = !rides.length ? HELP_UP_TO : !fit.length ? 30 * PATH_PRICE : fit.every((a) => a.broken) && !staff.some((p) => p.role === 'mechanic') ? STAFF.mechanic.price : 0;
     if (s.money! < need) { this.events.push({ type: 'help', amount: need - s.money! }); s.money = need; }
   }
@@ -894,7 +947,7 @@ export class Park implements ParkApi {
     const s = this.state, v = s.people.filter((p) => p.kind === 'visitor' && p.activity !== 'leaving' && p.activity !== 'arriving'), kinds = new Set(s.attractions.filter((a) => this.usable(a)).map((a) => a.type));
     const joy = v.length ? v.reduce((n, p) => n + p.visitor!.happiness, 0) / v.length : 0.5, dirt = s.litter.reduce((n, l) => n + (this.reach[this.grid.cell(l.x, l.z)] ? (l.kind === 'puddle' ? 2 : 1) : 0), 0);
     const rides = [...kinds].filter(isRide).length, nice = this.strolls.reduce((n, q) => n + Math.min(1, this.beauty[this.grid.cell(...q)] * 1.4), 0) / this.strolls.length;
-    const to = 100 * (0.45 * clamp(joy * 1.15) + 0.2 * (1 - clamp(dirt / (4 + this.pathCells * 0.05))) + 0.2 * (rides / 5 * 0.7 + (kinds.size - rides) / 5 * 0.3) + 0.15 * nice);
+    const to = 100 * (0.45 * clamp(joy * 1.15) + 0.2 * (1 - clamp(dirt / (4 + this.pathCells * 0.05))) + 0.2 * (Math.min(1, rides / Math.min(5, ridesHere(s))) * 0.7 + (kinds.size - rides) / 5 * 0.3) + 0.15 * nice);
     s.rating = clamp(s.rating + clamp((to - s.rating) * 0.012, -0.5, 0.5), 0, 100);
   }
   private judge() {
@@ -985,7 +1038,7 @@ export class Park implements ParkApi {
     const unit = (v: unknown) => num(v) && (v as number) >= 0 && (v as number) <= 1, rot = (v: unknown) => [0, 1, 2, 3].includes(v as number), M = s.map;
     need(e && Array.isArray(e.brains) && Array.isArray(e.works) && Array.isArray(e.look) && num(e.arrival) && num(e.pace) && e.pace >= 0, 'λείπουν στοιχεία');
     need([s.tick, s.seed, s.nextId, s.layoutRev, s.rng].every(int) && num(s.rating) && s.rating >= 0 && s.rating <= 100 && typeof s.calm === 'boolean', 'αριθμοί');
-    need([s.stats.arrived, s.stats.happyLeft, s.stats.sadLeft, s.stats.rides, s.stats.peak].every(int), 'στατιστικά');
+    need([s.stats.arrived, s.stats.happyLeft, s.stats.sadLeft, s.stats.rides, s.stats.peak, s.stats.sold ?? 0, s.stats.coaster ?? 0].every(int), 'στατιστικά');
     need(s.money === null || (int(s.money) && s.money >= 0), 'χρήματα');
     need(s.level === null || (PARK_LEVELS.some((l) => l.id === s.level!.id) && int(s.level.since) && ['playing', 'won', 'lost'].includes(s.level.result) && [0, 1, 2, 3].includes(s.level.stars)), 'πίστα');
     need(JSON.stringify(M) === JSON.stringify(parkLevelOf(s)?.map ?? parkMap()), 'χάρτης');
@@ -995,7 +1048,7 @@ export class Park implements ParkApi {
     const ids = new Set<number>(), fresh = (id: number) => { const ok = int(id) && id > 0 && id < s.nextId && !ids.has(id); ids.add(id); return ok; }, used = new Uint8Array(M.w * M.d);
     const lay = (cells: [number, number][], onPath: boolean) => cells.every(([x, z]) => { const c = z * M.w + x, ok = inA(x, z) && !used[c] && (onPath || !s.paths[tileIndex(M, x, z)]); used[c] = 1; return ok; });
     for (const a of s.attractions) {
-      need(fresh(a.id) && Object.hasOwn(ATTRACTIONS, a.type) && int(a.x) && int(a.z) && a.x % 2 === 0 && a.z % 2 === 0 && rot(a.rot) && lay(cellsOf(attractionRect(a)), false), 'παιχνίδι');
+      need(fresh(a.id) && Object.hasOwn(ATTRACTIONS, a.type) && int(a.x) && int(a.z) && a.x % 2 === 0 && a.z % 2 === 0 && rot(a.rot) && (a.type === 'coaster' ? typeof a.track === 'string' : a.track === undefined) && lay(cellsOf(attractionRect(a)), false), 'παιχνίδι');
       need(typeof a.open === 'boolean' && typeof a.broken === 'boolean' && int(a.price) && a.price >= 0 && unit(a.wear) && ['loading', 'running', 'unloading'].includes(a.phase) && [a.since, a.served, a.earned].every(int) && Array.isArray(a.queue) && a.seats.length === ATTRACTIONS[a.type].seats, 'παιχνίδι');
     }
     for (const i of s.scenery) need(fresh(i.id) && Object.hasOwn(SCENERY, i.type) && int(i.x) && int(i.z) && rot(i.rot) && unit(i.full) && lay(cellsOf(sceneryRect(i)), SCENERY[i.type].onPath), 'διακόσμηση');
@@ -1022,6 +1075,7 @@ export class Park implements ParkApi {
     });
     for (const a of s.attractions) { const all = [...a.queue, ...a.seats.filter((q) => q !== null)] as number[]; need(all.every((id, k) => people.get(id)?.attractionId === a.id && people.get(id)!.kind === 'visitor' && all.indexOf(id) === k && acting(id, k >= a.queue.length)), 'ουρά'); }
     const park = new Park(s);
+    for (const a of s.attractions) if (a.track) need(park.trackFits(a, a.id).ok, 'ράγες');
     for (const p of s.people) { park.byId.set(p.id, p); park.brains.set(p.id, brains.get(p.id)!); }
     s.attractions.forEach((a, k) => park.works.set(a.id, e.works[k]));
     park.arrival = e.arrival; park.pace = e.pace; park.look = new Map(e.look);
@@ -1033,12 +1087,17 @@ export function createPark(opts: { seed?: number; level?: number; money?: number
   const level = PARK_LEVELS.find((l) => l.id === opts.level), map: ParkMap = structuredClone(level?.map ?? parkMap()), seed = (opts.seed ?? 1) | 0;
   if (opts.level !== undefined && !level) throw new Error(`No level ${opts.level}`);
   const paths = new Array<number>(map.w * map.d / 4).fill(0); for (const [x, z] of fixedTiles(map)) paths[tileIndex(map, x, z)] = 1;
-  const park = new Park({ kind: 'park', version: 1, tick: 0, seed, nextId: 1, map, paths, attractions: [], scenery: [], litter: [], people: [], rating: 40, money: opts.money ?? level?.money ?? null,
+  const park = new Park({ kind: 'park', version: 1, tick: 0, seed, nextId: 1, map, paths, attractions: [], scenery: [], litter: [], people: [], rating: level?.rating ?? 40, money: opts.money ?? level?.money ?? null,
     stats: { arrived: 0, happyLeft: 0, sadLeft: 0, rides: 0, peak: 0 }, level: level ? { id: level.id, since: 0, result: 'playing', stars: 0 } : null, calm: !!opts.calm, layoutRev: 0, rng: seed });
   if (!level?.ready) return park;
   // what a lesson has ready is a gift: it costs nothing and cannot be undone
   const s = park.state, money = s.money; s.money = null;
   for (const c of level.ready) { const k = park.do(c); if (!k.ok) throw new Error(`Level ${level.id}: ${k.problem}`); }
   s.money = money;
+  // an untidy park: wrappers and cups spread over its paths, the same way every time
+  if (level.litter) {
+    const cells = s.paths.flatMap((v, i): [number, number][] => { const n = map.w / 2, x = (i % n) * 2, z = Math.floor(i / n) * 2; return v && z < map.area.z + map.area.d ? [[x + 0.5, z + 0.6], [x + 1.5, z + 1.4]] : []; });
+    for (let k = 0; k < level.litter; k++) { const [x, z] = cells[Math.floor(((k * 0.6180339887) % 1) * cells.length)]; s.litter.push({ id: s.nextId++, kind: k % 3 ? 'wrapper' : 'cup', x, z }); }
+  }
   return Park.load(park.save());
 }

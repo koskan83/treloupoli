@@ -8,7 +8,7 @@ import { HELP_UP_TO } from '../src/park/core/park.ts';
 import { seatPose, newPose } from '../src/park/core/motion.ts';
 import type { ParkCommand, ParkEvent, RideType } from '../src/park/core/types.ts';
 
-const RIDES = Object.keys(ATTRACTIONS).filter((t) => isRide(t as RideType)) as RideType[];
+const RIDES = Object.keys(ATTRACTIONS).filter((t) => isRide(t as RideType) && t !== 'coaster') as RideType[]; // coasters: coaster.test.ts
 const until = (p: Park, ticks: number, ok: () => boolean, each?: () => void) => { for (let t = 0; t < ticks; t++) { if (ok()) return; p.tick(); invariants(p); each?.(); } assert.fail('did not happen'); };
 
 test('paths: price, all or nothing, the gate stays free', () => {

@@ -1,11 +1,11 @@
 /** The cards at the side: a ride or a shop, a visitor, somebody of the staff, a piece of scenery. */
-import { ATTRACTIONS, SCENERY, STAFF, isRide } from '../core/catalog';
+import { ATTRACTIONS, SCENERY, STAFF, complete, isRide, statsOf } from '../core/catalog';
 import type { Attraction, ParkPerson, ParkState, Scenery } from '../core/types';
 import { meter, pct } from './dom';
 import { hasStaff, worth, type Worth } from './hints';
 import type { Html } from './html';
 import { I } from './icons';
-import { ABOUT, CARRY, MOOD, SCENERY_ABOUT, STAFF_WORDS, doing, euro, personName, placeName, strong, thinks } from './texts';
+import { ABOUT, CARRY, MOOD, SCENERY_ABOUT, STAFF_WORDS, doing, euro, feelings, personName, placeName, thinks } from './texts';
 
 export const MAX_PRICE = 20;
 const VERDICT: [Worth, string, string][] = [['cheap', I.fun, 'Φτηνό'], ['fair', I.happy, 'Σωστό'], ['dear', I.sad, 'Ακριβό']];
@@ -16,9 +16,6 @@ function priceRow({ btn }: Html, s: ParkState, a: Attraction): string {
   return `<div class="pk-price" role="group" aria-label="Τιμή">${btn('price:-1', I.minus, { label: 'Πιο φτηνά', off: a.price <= 0 })}<b aria-live="polite">${euro(a.price)}</b>${btn('price:1', I.plus, { label: 'Πιο ακριβά', off: a.price >= MAX_PRICE })}</div>
     <div class="pk-worth" role="img" aria-label="Τι λένε για την τιμή: ${VERDICT.find((v) => v[0] === w)![2]}">${VERDICT.map(([k, icon, t]) => `<span class="${k === w ? 'on' : ''}">${icon}${t}</span>`).join('')}</div>`;
 }
-const pips = (icon: string, name: string, v: number, cls: string): string =>
-  `<div class="pk-pipline ${cls}" role="img" aria-label="${name}: ${strong(v)}">${icon}<i class="pk-pips">${[1, 3, 5, 7, 9].map((n) => `<u class="${v >= n ? 'on' : ''}"></u>`).join('')}</i><span>${name}</span></div>`;
-
 function condition(h: Html, s: ParkState, a: Attraction): string {
   const v = a.broken ? 0 : pct(1 - a.wear), low = a.broken || a.wear >= 0.75, mid = !low && a.wear >= 0.4;
   const fixing = s.people.find((p) => p.role === 'mechanic' && p.activity !== 'leaving' && p.attractionId === a.id);
@@ -31,20 +28,23 @@ function condition(h: Html, s: ParkState, a: Attraction): string {
 const now = (a: Attraction, cut: boolean): string => {
   if (a.broken) return 'Σταμάτησε και περιμένει μηχανικό';
   if (cut) return 'Κανείς δεν μπορεί να έρθει ακόμα';
+  if (!complete(a)) return 'Περιμένει τις ράγες του';
   if (!a.open) return 'Κλειστό αυτή τη στιγμή';
   if (!isRide(a.type)) return a.seats.some((v) => v !== null) ? 'Έχει πελάτες' : 'Περιμένει πελάτες';
   return a.phase === 'running' ? 'Γυρίζει τώρα!' : a.phase === 'unloading' ? 'Κατεβαίνουν' : a.seats.some((v) => v !== null) ? 'Ανεβαίνουν' : 'Περιμένει κόσμο';
 };
 export function attractionCard(h: Html, s: ParkState, a: Attraction, o: { cut: boolean; back: number; close: string }): string {
-  const d = ATTRACTIONS[a.type], ride = isRide(a.type), on = a.seats.filter((v) => v !== null).length, { btn, pic } = h;
+  const d = ATTRACTIONS[a.type], ride = isRide(a.type), done = complete(a), rails = a.type === 'coaster', on = a.seats.filter((v) => v !== null).length, { btn, pic } = h;
   const box = (icon: string, v: string, name: string): string => `<div role="img" aria-label="${name}: ${v}">${icon}<b>${v}</b><small>${name}</small></div>`;
   return `<div class="bt-panel bt-info pk-place">${o.close}<div class="pk-top">${pic(`item:${a.type}`, 'bt-mini')}<h2>${placeName(s, a)}</h2></div>
     ${o.cut ? `<div class="pk-cut"><p>${I.path}<span>Η είσοδος δεν ακουμπάει σε μονοπάτι που φτάνει ως την πύλη.</span></p>${btn('path', `${I.path}<span>Στρώσε μονοπάτι</span>`, { cls: 'bt-wide bt-full bt-go' })}</div>` : ''}
+    ${rails && !done ? `<div class="pk-cut"><p>${I.train}<span>${a.track ? 'Το τρένο δεν μπορεί ακόμα να κάνει όλη τη βόλτα.' : 'Δεν έχει ράγες ακόμα.'}</span></p>${btn(`rails:${a.id}`, `${I.wrench}<span>${a.track ? 'Συνέχισε τις ράγες' : 'Φτιάξε τις ράγες'}</span>`, { cls: 'bt-wide bt-full bt-go' })}</div>` : ''}
     ${btn('open', `<span><b>${a.open ? 'Ανοιχτό' : 'Κλειστό'}</b><small>${now(a, o.cut)}</small></span><i class="bt-switch"></i>`, { cls: 'pk-open', label: `Ανοιχτό για τον κόσμο. ${now(a, o.cut)}`, x: ` role="switch" aria-checked="${a.open}"` })}
-    ${ride ? `<div class="pk-feels">${pips(I.fun, 'Χαρά', d.excitement, 'a')}${pips(I.thrill, 'Ένταση', d.intensity, 'b')}${pips(I.dizzy, 'Ζαλάδα', d.nausea, 'c')}</div>` : `<p class="bt-do">${ABOUT[a.type]}</p>`}
-    ${priceRow(h, s, a)}
-    ${ride && !s.calm && !o.cut ? condition(h, s, a) : ''}
-    ${o.cut ? '' : `<div class="bt-sum pk-sum">${box(I.queue, String(a.queue.length), 'Στην ουρά')}${box(I.people, `${on}/${d.seats}`, ride ? 'Πάνω τώρα' : 'Τώρα')}${box(d.ticket ? I.coin : I.heartful, d.ticket ? euro(a.earned) : String(a.served), d.ticket ? 'Κέρδισε' : 'Πέρασαν')}</div>`}
+    ${ride ? (done ? feelings(statsOf(a)) : '') : `<p class="bt-do">${ABOUT[a.type]}</p>`}
+    ${rails && done ? `<div class="bt-row">${btn(`ride:${a.id}`, `${I.eye}<span>Κάνε βόλτα</span>`, { cls: 'bt-wide bt-go' })}${btn(`rails:${a.id}`, `${I.wrench}<span>Ράγες</span>`, { cls: 'bt-wide', label: 'Άλλαξε τις ράγες' })}</div>` : ''}
+    ${done ? priceRow(h, s, a) : ''}
+    ${ride && done && !s.calm && !o.cut ? condition(h, s, a) : ''}
+    ${o.cut || !done ? '' : `<div class="bt-sum pk-sum">${box(I.queue, String(a.queue.length), 'Στην ουρά')}${box(I.people, `${on}/${d.seats}`, ride ? 'Πάνω τώρα' : 'Τώρα')}${box(d.ticket ? I.coin : I.heartful, d.ticket ? euro(a.earned) : String(a.served), d.ticket ? 'Κέρδισε' : 'Πέρασαν')}</div>`}
     ${btn('kill', `${I.trash}<span>${s.money === null ? 'Αφαίρεση' : `Πούλησε · ${euro(o.back)}`}</span>`, { cls: 'bt-wide bt-warn bt-full', tip: 'Αφαίρεση', key: 'Delete' })}</div>`;
 }
 
