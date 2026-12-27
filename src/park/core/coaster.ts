@@ -225,7 +225,7 @@ function measure(line: Float32Array, count: number, ride: Ride & { v: Float32Arr
   const excitement = lim(1.2 + 3 * soft(ride.top, 8) + 2.4 * soft(hills, 2.5) + 1.6 * soft(air, 2) + 1.7 * soft(loops, 0.8) + 1.4 * soft(length, 150) + 1.1 * soft(kinds, 5) + 0.6 * soft(turns, 5) - (ride.time < 14 ? 1.2 : 0));
   const intensity = lim(ride.top * 0.27 + heights.drop * 0.09 + soft(Math.max(0, press - 1.6), 3) * 1.6 + loops * 0.8 + soft(side, 2) * 1.2 + soft(air, 4) - 0.4);
   const nausea = lim(0.4 + loops * 1.1 + tight * 0.16 + turns * 0.08 + soft(sideSum, 12) * 2.4 + ride.top * 0.09 + soft(air, 4));
-  return { excitement, intensity, nausea, speed: ride.top, drop: heights.drop, air, loops, ticket: Math.max(4, Math.round(3 + excitement * 1.35)) };
+  return { excitement, intensity, nausea, speed: ride.top, drop: heights.drop, air, loops, ticket: 2 * Math.max(4, Math.round(3 + excitement * 1.35)) };
 }
 
 const cache = new Map<string, Layout>();

@@ -2,9 +2,11 @@
 import { ROOMS } from '../core/catalog';
 import { LEVELS, isCosy, levelOf, steps, type Need } from '../core/levels';
 import type { GameState, HappeningKind, RoomType, StaffRole } from '../core/types';
+import type { Advice } from './advice';
 import { atWork, hasStaff, newIn } from './facts';
 import { I } from './icons';
 import type { Html } from './screens';
+import { euro } from './texts';
 
 const WHO: Record<StaffRole, string> = { doctor: 'έναν γιατρό', nurse: 'μια νοσοκόμα', receptionist: 'ρεσεψιονίστ', handyman: 'έναν επιστάτη' };
 const what = (v: Need['make']): [string, string] => (v === 'desk' ? ['Βάλε μια ρεσεψιόν', 'take:reception_desk'] : v === 'bench' ? ['Βάλε έναν πάγκο', 'take:bench'] : v === 'water_cooler' ? ['Βάλε έναν ψύκτη νερού', 'take:water_cooler'] : isCosy(v) ? ['Βάλε ένα φυτό', 'take:plant_big'] : v === 'land' ? ['Αγόρασε χώρο', 'tray:land'] : [`Χτίσε: ${ROOMS[v].name}`, `room:${v}`]);
@@ -42,6 +44,9 @@ export function firstSteps(s: GameState): First[] {
   if (l.research.length && LEVELS.find((v) => v.research.length)?.id === l.id) list.push({ text: 'Διάλεξε τι θα ψάξουν', ok: !!s.research?.current || l.research.some((r) => s.unlocked?.includes(r)), act: 'lab' });
   return list.slice(0, 6);
 }
+const FACE: Record<string, string> = { room: I.rooms, more: I.people, hire: I.staff, lab: I.idea, land: I.land };
+/** the one thing that would help most now */
+export const advicePanel = ({ btn }: Html, a: Advice): string => `<div class="bt-panel bt-advice"><small>Τι να κάνω τώρα</small>${btn('advice', `${FACE[a.key.split(':')[0]] ?? I.items}<span>${a.text}${a.save ? `<small>Μάζεψε ${euro(a.save)}</small>` : ''}</span>`)}</div>`;
 export function firstPanel({ btn }: Html, s: GameState, folded: boolean): string {
   const list = firstSteps(s); if (!list.length) return '';
   const next = list.findIndex((v) => !v.ok), l = levelOf(s)!, done = list.filter((v) => v.ok).length, tips = newIn(l).happenings;

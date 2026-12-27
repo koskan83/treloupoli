@@ -7,7 +7,7 @@ import type { Html } from './html';
 import { I } from './icons';
 import { ABOUT, CARRY, MOOD, SCENERY_ABOUT, STAFF_WORDS, doing, euro, feelings, personName, placeName, thinks } from './texts';
 
-export const MAX_PRICE = 20;
+export const MAX_PRICE = 40;
 const VERDICT: [Worth, string, string][] = [['cheap', I.fun, 'Φτηνό'], ['fair', I.happy, 'Σωστό'], ['dear', I.sad, 'Ακριβό']];
 
 function priceRow({ btn }: Html, s: ParkState, a: Attraction): string {

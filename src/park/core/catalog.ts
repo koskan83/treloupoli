@@ -12,17 +12,17 @@ export interface AttractionDef {
   /** what a shop is good for */ need: 'hunger' | 'thirst' | 'toilet' | 'fun' | null;
 }
 export const ATTRACTIONS: Record<AttractionType, AttractionDef> = {
-  carousel: { name: 'Καρουζέλ', kind: 'ride', price: 2500, ticket: 6, w: 10, d: 10, seats: 12, time: 24, excitement: 3, intensity: 1, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
-  ferris_wheel: { name: 'Ρόδα', kind: 'ride', price: 4500, ticket: 9, w: 12, d: 6, seats: 16, time: 40, excitement: 5, intensity: 2, nausea: 1, entry: [-3, 3.5], exit: [3, 3.5], need: null },
-  teacups: { name: 'Φλιτζανάκια', kind: 'ride', price: 3000, ticket: 7, w: 10, d: 10, seats: 12, time: 20, excitement: 4, intensity: 4, nausea: 7, entry: [-2, 5.5], exit: [2, 5.5], need: null },
-  pirate_ship: { name: 'Πειρατικό', kind: 'ride', price: 5000, ticket: 11, w: 14, d: 6, seats: 16, time: 24, excitement: 7, intensity: 7, nausea: 5, entry: [-2, 3.5], exit: [2, 3.5], need: null },
-  bumper_cars: { name: 'Συγκρουόμενα', kind: 'ride', price: 4000, ticket: 9, w: 14, d: 10, seats: 8, time: 30, excitement: 6, intensity: 5, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
+  carousel: { name: 'Καρουζέλ', kind: 'ride', price: 2500, ticket: 12, w: 10, d: 10, seats: 12, time: 24, excitement: 3, intensity: 1, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
+  ferris_wheel: { name: 'Ρόδα', kind: 'ride', price: 4500, ticket: 18, w: 12, d: 6, seats: 16, time: 40, excitement: 5, intensity: 2, nausea: 1, entry: [-3, 3.5], exit: [3, 3.5], need: null },
+  teacups: { name: 'Φλιτζανάκια', kind: 'ride', price: 3000, ticket: 14, w: 10, d: 10, seats: 12, time: 20, excitement: 4, intensity: 4, nausea: 7, entry: [-2, 5.5], exit: [2, 5.5], need: null },
+  pirate_ship: { name: 'Πειρατικό', kind: 'ride', price: 5000, ticket: 22, w: 14, d: 6, seats: 16, time: 24, excitement: 7, intensity: 7, nausea: 5, entry: [-2, 3.5], exit: [2, 3.5], need: null },
+  bumper_cars: { name: 'Συγκρουόμενα', kind: 'ride', price: 4000, ticket: 18, w: 14, d: 10, seats: 8, time: 30, excitement: 6, intensity: 5, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
   // time, feelings and ticket of a finished coaster come from its track: statsOf()
-  coaster: { name: 'Τρενάκι', kind: 'ride', price: 3000, ticket: 10, w: 10, d: 4, seats: COASTER_SEATS, time: 24, excitement: 8, intensity: 7, nausea: 5, entry: [-2, 2.5], exit: [2, 2.5], need: null },
-  popcorn: { name: 'Ποπ κορν', kind: 'shop', price: 700, ticket: 4, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
-  ice_cream: { name: 'Παγωτά', kind: 'shop', price: 800, ticket: 4, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
-  lemonade: { name: 'Λεμονάδες', kind: 'shop', price: 700, ticket: 3, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'thirst' },
-  balloons: { name: 'Μπαλόνια', kind: 'shop', price: 600, ticket: 5, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'fun' },
+  coaster: { name: 'Τρενάκι', kind: 'ride', price: 3000, ticket: 20, w: 10, d: 4, seats: COASTER_SEATS, time: 24, excitement: 8, intensity: 7, nausea: 5, entry: [-2, 2.5], exit: [2, 2.5], need: null },
+  popcorn: { name: 'Ποπ κορν', kind: 'shop', price: 700, ticket: 8, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
+  ice_cream: { name: 'Παγωτά', kind: 'shop', price: 800, ticket: 8, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
+  lemonade: { name: 'Λεμονάδες', kind: 'shop', price: 700, ticket: 6, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'thirst' },
+  balloons: { name: 'Μπαλόνια', kind: 'shop', price: 600, ticket: 10, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'fun' },
   toilets: { name: 'Τουαλέτες', kind: 'shop', price: 600, ticket: 0, w: 6, d: 4, seats: 3, time: 5, excitement: 0, intensity: 0, nausea: 0, entry: [0, 2.5], exit: [0, 2.5], need: 'toilet' },
 };
 export interface SceneryDef { name: string; price: number; w: number; d: number; /** may stand on a path (at its edge) */ onPath: boolean; /** makes people near it happier, 0..1 */ beauty: number; /** sitting places, in the item's frame, facing +Z */ sit: [number, number][] }
@@ -51,6 +51,8 @@ const tracked = new Map<string, AttractionDef>();
 export const complete = (a: { type: AttractionType; track?: string }): boolean => a.type !== 'coaster' || isReady(a.track);
 /** height of scenery, for tracks that pass above it */
 export const TALL: Record<SceneryType, number> = { park_bench: 1, park_bin: 1, park_lamp: 3.6, flower_bed: 0.8, park_tree: 4, fountain: 4.2, topiary: 2.2, flag_pole: 5 };
+/** Buying land: one strip of so many cells at a time, up to this size of the park. Price per new cell. */
+export const GROW = { step: 8, maxW: 72, maxD: 58, price: 10 };
 /** per tile */ export const PATH_PRICE = 20;
 export const START_MONEY = 14000;
 export const isRide = (t: AttractionType): boolean => ATTRACTIONS[t].kind === 'ride';

@@ -1,6 +1,6 @@
-import type { Attraction, ParkMap, Rect, Rot, Scenery } from './types.ts';
+import type { Attraction, GrowSide, ParkMap, Rect, Rot, Scenery } from './types.ts';
 import { TILE } from './types.ts';
-import { ATTRACTIONS, SCENERY, footprint, isRide, place } from './catalog.ts';
+import { ATTRACTIONS, GROW, SCENERY, footprint, isRide, place } from './catalog.ts';
 import { newPose, seatPose } from './motion.ts';
 import { BODY, DX, DZ, Grid, overlap } from '../../core/grid.ts';
 import { PLATFORM, courseOf, type Under } from './coaster.ts';
@@ -59,6 +59,28 @@ export function fixedTiles(map: ParkMap): [number, number][] {
   return out;
 }
 export const tileIndex = (map: ParkMap, x: number, z: number): number => (z >> 1) * (map.w / TILE) + (x >> 1);
+/** The map after buying one more strip, or null when the park is as large as it gets. Away from the origin only, so nothing that stands already has to move. */
+export function grown(m: ParkMap, side: GrowSide): ParkMap | null {
+  const A = m.area, e = side === 'e', n = Math.min(GROW.step, e ? GROW.maxW - A.w : GROW.maxD - A.d);
+  return n < TILE ? null : { ...m, w: m.w + (e ? n : 0), d: m.d + (e ? 0 : n), area: { ...A, w: A.w + (e ? n : 0), d: A.d + (e ? 0 : n) }, gate: { ...m.gate } };
+}
+export const growPrice = (m: ParkMap, to: ParkMap): number => (to.area.w * to.area.d - m.area.w * m.area.d) * GROW.price;
+/** Could `m` have been bought strip by strip from `base`? */
+export function grownFrom(base: ParkMap, m: ParkMap): boolean {
+  let q: ParkMap | null = base;
+  while (q && q.area.w < m.area.w) q = grown(q, 'e');
+  while (q && q.area.d < m.area.d) q = grown(q, 's');
+  return JSON.stringify(q) === JSON.stringify(m);
+}
+/** The same paths on the larger map, with the way to the new place of the gate. */
+export function pathsOn(paths: readonly number[], from: ParkMap, to: ParkMap): number[] {
+  const out = new Array<number>(to.w * to.d / 4).fill(0), a = from.w / TILE, b = to.w / TILE;
+  const end = (to.area.z + to.area.d) / TILE;
+  // outside the fence only what fixedTiles gives: the old square may reach a little beyond it
+  paths.forEach((v, i) => { if (v && Math.floor(i / a) < end) out[Math.floor(i / a) * b + (i % a)] = 1; });
+  for (const [x, z] of fixedTiles(to)) out[tileIndex(to, x, z)] = 1;
+  return out;
+}
 export const outward = (rot: Rot): number => [1, 0, 3, 2][rot]; // direction index of the front
 /** Where one stands to go in or come out: the point of the catalog, or right beside it if something is there; null = no way to the gate. */
 export function frontOf(g: Grid, reach: Uint8Array, a: Pick<Attraction, 'type' | 'x' | 'z' | 'rot'>, which: 'entry' | 'exit'): [number, number] | null {

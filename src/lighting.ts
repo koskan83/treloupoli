@@ -26,7 +26,7 @@ export interface Lighting {
   /** Only with `follow`: all places that have a lamp. The few real lights go to those nearest the view. */
   setLampSpots(spots: readonly THREE.Vector3[]): void;
 }
-export interface LightingOptions { /** shadow and lamps follow the view (big maps); off = the fixed set-up of the sample */ follow?: boolean; /** number of real lamps */ lamps?: number; /** strength of a real lamp */ lampPower?: number; /** samples of the soft shadow edge */ taps?: number }
+export interface LightingOptions { /** shadow and lamps follow the view (big maps); off = the fixed set-up of the sample */ follow?: boolean; /** number of real lamps */ lamps?: number; /** strength of a real lamp */ lampPower?: number; /** samples of the soft shadow edge */ taps?: number; /** pixels of the shadow map, one side */ shadowSize?: number }
 
 /**
  * A point light the shader steps over while all lamps are off: by day three lamps would cost as much as the sun and its shadow.
@@ -77,7 +77,7 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGPURenderer
   key.castShadow = true;
   const sc = key.shadow.camera;
   sc.left = -11.5; sc.right = 11.5; sc.top = 10.5; sc.bottom = -10.5; sc.near = 4; sc.far = 48;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.setScalar(opts.shadowSize ?? 2048);
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.035;
   // Wide, noise-rotated PCF. The shadow lets some violet through instead of going to black.

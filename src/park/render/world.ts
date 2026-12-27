@@ -191,7 +191,7 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       pathSig = ps;
       const g = pathGeometry(s.paths, W, D);
       for (const [m, geo] of [[paving, g.paving], [kerb, g.kerb]] as const) { m.geometry.dispose(); m.geometry = geo; m.visible = !!geo.index?.count; }
-      if (!first && !opts.still) { let n = 0; for (let i = 0; i < W * D; i++) if (!!s.paths[i] !== !!oldPaths[i] && n++ < 14) puff((i % W) * 2 + 1, Math.floor(i / W) * 2 + 1, 1.4); }
+      if (!first && !opts.still && oldPaths.length === W * D) { let n = 0; for (let i = 0; i < W * D; i++) if (!!s.paths[i] !== !!oldPaths[i] && n++ < 14) puff((i % W) * 2 + 1, Math.floor(i / W) * 2 + 1, 1.4); }
       oldPaths = [...s.paths];
     }
     const seen = new Set<number>(), old = new Map(things);

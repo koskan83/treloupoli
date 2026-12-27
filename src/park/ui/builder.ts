@@ -6,7 +6,8 @@ import * as THREE from 'three/webgpu';
 import { P } from '../../palette';
 import { ATTRACTIONS, footprint, place } from '../core/catalog';
 import { MAX_PIECES, PIECES, distanceAt, frameAt, layoutOf, trackPrice, type Layout, type Piece } from '../core/coaster';
-import type { Attraction, ParkApi, ParkCheck } from '../core/types';
+import type { SfxName } from '../../audio/types';
+import type { Attraction, ParkApi, ParkCheck, ParkCommand } from '../core/types';
 import type { Html } from './html';
 import { I } from './icons';
 import { esc } from './dom';
@@ -14,6 +15,8 @@ import { euro, feelings, reason } from './texts';
 
 export interface BuilderCtx {
   sim: ParkApi; scene: THREE.Scene;
+  /** sim.do with its sound */ run(c: ParkCommand): ParkCheck;
+  /** the sound of this press; `n` = pieces on the track, higher and higher */ say(name: SfxName, n?: number): void;
   /** the park shows this track instead of the built one, train at `time`; null = as built */ draft(id: number | null, track?: string, time?: number): void;
   trackModel(track: string, id: number, from?: number): THREE.Object3D;
   /** keeps a point of the park in view */ watch(x: number, y: number, z: number): void;
@@ -105,13 +108,13 @@ export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
       if (name === 'inside') { startTest(true); return; }
       if (test) return;
       switch (name) {
-        case 'add': { const c = can.get(arg as Kind); if (c?.check.ok && !lay().closed) { track += c.piece; changed(); } break; }
-        case 'back': if (track) { track = track.slice(0, -1); changed(); } break;
-        case 'clear': track = ''; changed(); break;
+        case 'add': { const c = can.get(arg as Kind); if (c?.check.ok && !lay().closed) { track += c.piece; changed(); ctx.say('tap', track.length); } else ctx.say('nope'); break; }
+        case 'back': ctx.say(track ? 'undo' : 'nope'); if (track) { track = track.slice(0, -1); changed(); } break;
+        case 'clear': ctx.say('remove'); track = ''; changed(); break;
         case 'close': {
-          const way = home ?? sim.wayHome(id, track); if (!way) break;
-          const c = sim.check(command(track + way)); if (!c.ok) { home = null; ctx.redraw(); break; }
-          track += way; changed(false); startTest(false); break;
+          const way = home ?? sim.wayHome(id, track); if (!way) { ctx.say('nope'); break; }
+          const c = sim.check(command(track + way)); if (!c.ok) { ctx.say('nope'); home = null; ctx.redraw(); break; }
+          track += way; ctx.say('place'); changed(false); startTest(false); break;
         }
         case 'test': if (lay().length > 11) startTest(false); break;
       }
@@ -141,7 +144,7 @@ export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
     finish() {
       if (test?.inside) ctx.ride(null);
       dropGhost(); group.removeFromParent(); for (const m of [next, stop, glass]) m.dispose(); cone.dispose(); shaft.dispose();
-      const c = track === was ? OK : sim.do(command(track));
+      const c = track === was ? OK : ctx.run(command(track));
       ctx.draft(null); return c;
     },
   };

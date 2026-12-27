@@ -3,7 +3,7 @@ import { SCENERY, isRide } from '../core/catalog';
 import { PARK_CHAPTERS, PARK_LEVELS, ridesHere, parkLevelNo, parkLevelOf, parkProgress, type ParkGoal } from '../core/levels';
 import { TICKS_PER_SECOND, type ParkApi, type ParkState } from '../core/types';
 import { I as ALL, stars } from '../../build/icons';
-import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, savesPage, type Page } from '../../build/home';
+import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, savesPage, type Page } from '../../build/home';
 import type { SaveDesk } from '../../saves';
 import { meter, pct } from './dom';
 import type { First, Hint } from './hints';
@@ -33,8 +33,11 @@ export function menuCard({ btn, pic }: Html, o: { page: Page; resume: ParkState 
   const l = PARK_LEVELS.find((v) => v.id === o.pick) ?? PARK_LEVELS[0], calmSay = 'Τίποτα δεν χαλάει και κανείς δεν φεύγει στενοχωρημένος';
   const calm = btn('calm', `${I.calm}<span><b>Χωρίς άγχος</b><small>${calmSay}</small></span><i class="bt-switch"></i>`, { cls: 'bt-calm', label: `Χωρίς άγχος. ${calmSay}`, x: ` role="switch" aria-checked="${o.calm}"` });
   if (o.page === 'saves') return savesPage(btn, o.desk, o.saving);
+  const face = (v: (typeof PARK_LEVELS)[number]): string => pic(`item:${FACE[v.id]}` as Parameters<typeof pic>[0], 'bt-photo'), won = PARK_LEVELS.filter((v) => starsOf(v.id));
+  if (o.page === 'played') return playedPage(btn, won.map((v) => ({ id: v.id, no: parkLevelNo(v.id), name: v.name, pic: face(v), stars: stars(starsOf(v.id)), got: starsOf(v.id) })));
   if (o.page === 'home') return homePage(btn, { logo: LOGO, title: 'Λούνα Παρκ Τρελούπολης', resume: o.resume && gameName(o.resume), calm, rows: [
     { act: 'page:levels', art: pic('item:carousel'), tint: 'a', name: 'Πίστες', about: `${PARK_LEVELS.reduce((k, v) => k + starsOf(v.id), 0)} από ${PARK_LEVELS.length * 3} αστέρια` },
+    ...playedRow(won.length, I.star),
     { act: 'page:new', art: pic('item:ferris_wheel'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
     { act: 'page:saves', art: ALL.save, tint: 'c', name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το πάρκο σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό πάρκο' },
   ] });
@@ -45,7 +48,7 @@ export function menuCard({ btn, pic }: Html, o: { page: Page; resume: ParkState 
   ].map((r) => choice(btn, r)).join('')}</div>${calm}`, 'bt-home');
   const node = (v: (typeof PARK_LEVELS)[number]): string => {
     const open = levelOpen(v.id), n = starsOf(v.id), no = parkLevelNo(v.id);
-    return `<li class="${n ? 'won' : ''}">${btn(`pick:${v.id}`, `<span class="bt-stop">${pic(`item:${FACE[v.id]}` as Parameters<typeof pic>[0], 'bt-photo')}${open ? '' : `<i>${LOCK}</i>`}<em>${no}</em></span><b>${v.name}</b>${stars(n)}`, { cls: 'bt-level', on: v.id === o.pick, off: !open, label: `Πίστα ${no}: ${v.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${no - 1}`}` })}</li>`;
+    return `<li class="${n ? 'won' : ''}">${btn(`pick:${v.id}`, `<span class="bt-stop">${face(v)}${open ? '' : `<i>${LOCK}</i>`}<em>${no}</em></span><b>${v.name}</b>${stars(n)}`, { cls: 'bt-level', on: v.id === o.pick, off: !open, label: `Πίστα ${no}: ${v.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${no - 1}`}` })}</li>`;
   };
   const at = chapterOf(l.id), parts = PARK_CHAPTERS.map((c) => ({ name: c.name, about: c.about, got: c.levels.reduce((k, v) => k + starsOf(v.id), 0), all: c.levels.length * 3, open: levelOpen(c.levels[0].id) }));
   return innerPage(btn, 'Πίστες', `${chapterPath(btn, parts, at, PARK_CHAPTERS[at].levels.map(node))}
@@ -95,8 +98,8 @@ export function firstPanel({ btn }: Html, list: First[], folded: boolean): strin
   return `<div class="bt-panel bt-first">${btn('foldfirst', `<b>Τα πρώτα βήματα</b><small>${done}/${list.length}</small><i class="bt-fold">${I.next}</i>`, { cls: 'bt-foldhead', x: ` aria-expanded="${!folded}"`, label: `Πρώτα βήματα: ${done} από ${list.length}` })}
     ${folded ? '' : `<ol>${list.map(({ text, ok }, i) => `<li>${btn(`first:${i}`, `<i>${ok ? I.ok : i + 1}</i><span>${text}</span>`, { cls: ok ? 'done' : i === next ? 'now' : '', off: ok, label: `${text}${ok ? ', έγινε' : ''}` })}</li>`).join('')}</ol>`}</div>`;
 }
-const hintRow = ({ btn }: Html, v: Hint): string => btn(v.act, `${v.icon}<span>${v.text}</span>`, { cls: 'pk-hint' });
-export const hintPanel = (h: Html, v: Hint | undefined): string => (v ? `<div class="bt-panel pk-hints"><small>Τι λείπει</small>${hintRow(h, v)}</div>` : '');
+const hintRow = ({ btn }: Html, v: Hint): string => btn(v.act, `${v.icon}<span>${v.text}${v.save ? `<small>Μάζεψε ${euro(v.save)}</small>` : ''}</span>`, { cls: 'pk-hint' });
+export const hintPanel = (h: Html, v: Hint | undefined): string => (v ? `<div class="bt-panel pk-hints"><small>Τι να κάνω τώρα</small>${hintRow(h, v)}</div>` : '');
 
 /** The mark of the park, what it is made of, and what would help most. */
 export function ratingPanel(h: Html, sim: ParkApi, list: Hint[]): string {

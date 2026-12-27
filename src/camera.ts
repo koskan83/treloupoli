@@ -85,6 +85,8 @@ export function buildCamera(el: HTMLElement, limits: CameraLimits = {}): CameraR
 
   const ptr = new Map<number, { x: number; y: number }>();
   let mode: 'pan' | 'rotate' | null = null, moved = 0, dragging = false, dragPans = true;
+  /** where the press began: a fingertip rolls a little during a tap, a mouse does not */
+  let from = { x: 0, y: 0 }, slop = 6;
   let pinch: { d: number; a: number; x: number; y: number } | null = null;
   const two = (): { d: number; a: number; x: number; y: number } => {
     const [p, q] = [...ptr.values()];
@@ -94,7 +96,7 @@ export function buildCamera(el: HTMLElement, limits: CameraLimits = {}): CameraR
   el.addEventListener('pointerdown', (e) => {
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
     ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptr.size === 1) { mode = e.button === 2 || e.button === 1 ? 'rotate' : 'pan'; moved = 0; }
+    if (ptr.size === 1) { mode = e.button === 2 || e.button === 1 ? 'rotate' : 'pan'; moved = 0; from = { x: e.clientX, y: e.clientY }; slop = e.pointerType === 'touch' ? 11 : 6; }
     else if (ptr.size === 2) { pinch = two(); moved = 99; }
   });
   el.addEventListener('pointermove', (e) => {
@@ -112,8 +114,8 @@ export function buildCamera(el: HTMLElement, limits: CameraLimits = {}): CameraR
       pinch = n; touched = true;
       return;
     }
-    moved += Math.abs(p.x - ox) + Math.abs(p.y - oy);
-    if (moved < 6) return;
+    moved = Math.max(moved, Math.hypot(p.x - from.x, p.y - from.y)); // the furthest it got, so that shaking on the spot stays a tap
+    if (moved < slop) return;
     if (mode === 'pan' && !dragPans) return;
     dragging = true; touched = true;
     if (mode === 'pan') panBy(ox, oy, p.x, p.y);
@@ -121,7 +123,7 @@ export function buildCamera(el: HTMLElement, limits: CameraLimits = {}): CameraR
   });
   const up = (e: PointerEvent): void => {
     if (!ptr.delete(e.pointerId)) return;
-    if (e.type === 'pointerup' && ptr.size === 0 && moved < 6 && mode === 'pan') rig.onTap(e.clientX, e.clientY);
+    if (e.type === 'pointerup' && ptr.size === 0 && moved < slop && mode === 'pan') rig.onTap(e.clientX, e.clientY);
     pinch = null;
     if (ptr.size === 0) { mode = null; dragging = false; } else moved = 99;
   };

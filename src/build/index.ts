@@ -1,15 +1,16 @@
 /**
  * Building tools and game menus. See the comments on BuildCtx and Tools for the exact contract.
- * All changes go through sim.do(); pointer moves are only noted and handled once per frame in update().
+ * All changes go through run(); pointer moves are only noted and handled once per frame in update().
  */
 import * as THREE from 'three/webgpu';
-import { HIRE, ITEMS, ROOMS, footprint, resale, roomPrice } from '../core/catalog';
+import { GROW, HIRE, ITEMS, ROOMS, footprint, resale, roomPrice } from '../core/catalog';
 import { TILE, type Check, type Command, type Door, type GameState, type GrowSide, type Item, type ItemType, type NewItem, type Person, type Rect, type Room, type RoomType, type Rot, type SimApi, type SimEvent, type StaffRole } from '../core/types';
 import { P } from '../palette';
 import { HANDLES, buildBlueprint, makePad } from './blueprint';
 import { buildCarry } from './carry';
 import { atWork, lockOf, machineOf, roomLabel, toFind, wears } from './facts';
-import { firstPanel, firstSteps } from './first';
+import { advice } from './advice';
+import { advicePanel, firstPanel, firstSteps } from './first';
 import { happeningPanel } from './happening';
 import { I, LOGO } from './icons';
 import { buildLineUp } from './lineup';
@@ -22,7 +23,9 @@ import { buildLedger, confetti, firstIn, goalsPanel, lostCard, menuCard, nextLev
 import { STAFF, euro, personName, reason, tiles } from './texts';
 import { buildToasts, type Toast } from './toasts';
 import { levelOf } from '../core/levels';
-import { showTab, type Page } from './home';
+import { muteButton, showTab, type Page } from './home';
+import { audio } from '../audio/engine';
+import { buildBell, buildVoice, followSwitches, toggleMute, toggleOne } from './sounds';
 import type { SaveDesk } from '../saves';
 import { landTray, roomHint, roomTray, staffTray } from './trays';
 import { grown } from '../core/index';
@@ -137,7 +140,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   const ledger = buildLedger(st().money);
   let speed: Speed = ctx.speed ?? 1, lastSpeed: Speed = speed || 1, evening = !!ctx.evening, following: number | null = null;
   /** choosing a room for the selected person; the queue portrait whose buttons are shown; the level chosen in the menu */
-  let sending = false, inLine: number | null = null, pick = st().level?.id ?? nextLevel(), good: Room[] = [];
+  let advised = '', sending = false, inLine: number | null = null, pick = st().level?.id ?? nextLevel(), good: Room[] = [];
   let drag: Drag | null = null, dragged = false, touch = matchMedia('(pointer:coarse)').matches, shift = false;
   let ptr: { x: number; y: number } | null = null, ptrFresh = false, dragAt: { x: number; y: number } | null = null, right: { x: number; y: number } | null = null;
   const down = new Set<number>();
@@ -152,6 +155,9 @@ export function buildTools(ctx: BuildCtx): Tools {
   /** places where this role is needed: rooms, and for receptionists the desks */
   const placesOf = (r: StaffRole): number => (r === 'receptionist' ? st().items.filter((i) => i.type === 'reception_desk').length : r === 'handyman' ? (wears(st()) && st().rooms.some((v) => machineOf(v.type)) ? 1 : 0) : st().rooms.filter((v) => ROOMS[v.type].staff === r).length);
   const again = (): NewGame => (st().level ? `level${st().level!.id}` : 'free');
+  const voice = buildVoice(() => ({ hand: hold, open: [card, tray, ask && 'ask', sel && `sel ${sel.k} ${sel.k === 'planItem' ? plan?.items.indexOf(sel.item) : sel.id}`, money && 'money', plan && `plan ${plan.room}`, demolish && 'demolish', editRoom !== null && `edit ${editRoom}`, sending && 'sending', inLine !== null && `line ${inLine}`, !goalsFolded && 'goals', !firstFolded && 'first'] }), () => st().money), bell = buildBell();
+  /** every command of the player goes through here, so its sound is chosen in one place */
+  const run = (c: Command): Check => { const before = st().money; return voice.did(c.type, sim.do(c), before); };
   const canGo = (p: Person, r: Room): Check => sim.check({ type: 'sendStaff', id: p.id, roomId: r.id });
   if (!ctx.startMenu && st().level?.result === 'won') keepStars(st().level!.id, Math.max(1, st().level!.stars ?? 1));
 
@@ -160,7 +166,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   try { firstOver = localStorage.getItem(FIRST_KEY) === String(st().seed); } catch { /* blocked */ }
   const watchFirst = (): void => {
     if (firstOver || card === 'start' || !st().level) return;
-    const list = firstSteps(st()); if (list.some((v) => !v.ok)) return;
+    const list = firstSteps(st()), next = list.find((v) => !v.ok); bell(next?.text, !card && !money && !firstFolded); if (next) return;
     firstOver = true;
     if (!list.length) return;
     try { localStorage.setItem(FIRST_KEY, String(st().seed)); } catch { /* blocked */ }
@@ -196,12 +202,12 @@ export function buildTools(ctx: BuildCtx): Tools {
   const hire = (r: StaffRole, cls = ''): string => btn(`hire:${r}`, `${I.plus}<span>Πρόσλαβε${purse() === null ? '' : ` · ${euro(HIRE[r].price)}`}</span>`, { cls: `bt-wide bt-go ${cls}${purse() !== null && HIRE[r].price > purse()! ? ' dear' : ''}`, label: `Πρόσλαβε ${STAFF[r].one}${purse() === null ? '' : `, ${euro(HIRE[r].price)}`}` });
   const html: Html = { btn, pic, hire, tag: (n) => tag(n) };
 
-  const toast: Toast = buildToasts(E.toasts), news = buildNews(st, toast), carry = buildCarry(bp.group, ui);
+  const plain: Toast = buildToasts(E.toasts), toast: Toast = (text, icon, tone, o) => { if (tone === 'bad') voice.say('nope'); plain(text, icon, tone, o); }, news = buildNews(st, plain), carry = buildCarry(bp.group, ui);
   const line = buildLineUp(E.side, (station, person, before) => {
-    const to = queueOf(station).indexOf(before); if (to >= 0) moveInQueue(station, person, to);
+    const to = queueOf(station).indexOf(before); if (to >= 0) voice.during(() => { voice.say('place'); moveInQueue(station, person, to); });
   }, () => { dirty = true; });
   const queueOf = (station: number): number[] => (roomOf(station) ?? st().desks.find((d) => d.itemId === station))?.queue ?? [];
-  const moveInQueue = (stationId: number, personId: number, to: number): void => { const c = sim.do({ type: 'moveInQueue', stationId, personId, to }); if (!c.ok) oops(c); dirty = true; };
+  const moveInQueue = (stationId: number, personId: number, to: number): void => { const c = run({ type: 'moveInQueue', stationId, personId, to }); if (!c.ok) oops(c); dirty = true; };
   const oops = (c: Check, o: { item?: ItemType; room?: RoomType } = {}): void => { if (!c.ok) toast(reason(c, o), I.x, 'bad'); };
 
   const canUndo = (): boolean => (plan ? plan.step === 'items' && plan.past.length > 0 : sim.canUndo);
@@ -235,11 +241,13 @@ export function buildTools(ctx: BuildCtx): Tools {
     put(E.stats, (s.money === null ? '' : btn('purse', `${I.coin}<b>${euro(s.money)}</b>`, { cls: `bt-stat bt-purse${s.money < 500 ? ' low' : ''}`, tip: 'Χρήματα', label: `Χρήματα: ${euro(s.money)}`, x: ` aria-expanded="${money}"` }))
       + stat(I.star, Math.floor(s.reputation), 'Φήμη, από 0 ως 100', 'fame') + stat(I.people, inside, 'Ασθενείς μέσα', 'people') + stat(I.heart, s.stats.cured, 'Έγιναν καλά', 'cured') + stat(I.angry, s.stats.leftAngry, 'Έφυγαν θυμωμένοι', 'leftAngry'));
     const sp = (v: Speed, icon: string, tip: string, key: string): string => btn(`speed:${v}`, icon, { tip, key, on: speed === v });
-    put(E.top, `<div class="bt-speed" role="group" aria-label="Ταχύτητα">${sp(0, I.pause, 'Παύση', 'Space')}${sp(1, I.s1, 'Κανονικά', '1')}${sp(2, I.s2, 'Γρήγορα', '2')}${sp(4, I.s4, 'Πολύ γρήγορα', '3')}</div>`
+    // on a narrow phone the speeds share one button that goes round, so that everything stays big enough for a finger
+    const lab = toFind(s).length > 0, tight = innerWidth < (lab ? 425 : 375), go = speed || lastSpeed;
+    put(E.top, `<div class="bt-speed" role="group" aria-label="Ταχύτητα">${sp(0, I.pause, 'Παύση', 'Space')}${tight ? btn('faster', [I.s1, I.s2, I.s4][go >> 1], { on: speed > 0, label: `Ταχύτητα: ${['κανονικά', 'γρήγορα', 'πολύ γρήγορα'][go >> 1]}` }) : `${sp(1, I.s1, 'Κανονικά', '1')}${sp(2, I.s2, 'Γρήγορα', '2')}${sp(4, I.s4, 'Πολύ γρήγορα', '3')}`}</div>`
       + btn('book', I.book, { tip: 'Αρρώστιες', key: 'H', cls: 'bt-round' })
-      + (toFind(st()).length ? btn('lab', I.idea, { tip: 'Έρευνα', key: 'J', cls: `bt-round${st().research?.current || !toFind(st()).some((t) => lockOf(st(), t)) ? '' : ' bt-dotted'}` }) : '')
+      + (lab ? btn('lab', I.idea, { tip: 'Έρευνα', key: 'J', cls: `bt-round${st().research?.current || !toFind(st()).some((t) => lockOf(st(), t)) ? '' : ' bt-dotted'}` }) : '')
       + btn('evening', evening ? I.sun : I.moon, { tip: evening ? 'Μέρα' : 'Βράδυ', key: 'L', cls: 'bt-round bt-night' })
-      + (ctx.newGame ? btn('menu', I.home, { tip: 'Μενού', key: 'M', cls: 'bt-round' }) : ''));
+      + muteButton(btn) + (ctx.newGame ? btn('menu', I.home, { tip: 'Μενού', key: 'O', cls: 'bt-round' }) : ''));
   };
 
   const drawLeft = (): void => {
@@ -248,7 +256,8 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (purse() === null) money = false;
     put(E.money, money ? ledger.html(html, st()) : '');
     put(E.goals, money || card === 'start' ? '' : goalsPanel(html, st(), goalsFolded));
-    put(E.first, money || firstOver || card === 'start' || !st().level || st().level?.result === 'won' ? '' : firstPanel(html, st(), firstFolded));
+    const first = !firstOver && !!st().level && st().level?.result !== 'won', tip = money || first || card === 'start' ? null : advice(st(), advised); advised = tip?.key ?? '';
+    put(E.first, money || card === 'start' ? '' : first ? firstPanel(html, st(), firstFolded) : tip ? advicePanel(html, tip) : '', first ? 'first' : 'advice');
     const h = card === 'start' ? null : st().happening ?? null, news = h ? `${h.kind} ${h.phase}` : '';
     put(E.hap, h ? happeningPanel(html, st()) : '', news);
     if (E.live.dataset.k !== news) { E.live.dataset.k = news; E.live.textContent = !h ? '' : h.phase === 'offered' ? 'Επείγον! Θα δεχτείς τους αρρώστους;' : h.kind === 'vip' ? 'Ήρθε μια σπουδαία επισκέπτρια' : h.kind === 'epidemic' ? 'Ξεκίνησε επιδημία' : 'Το επείγον ξεκίνησε'; }
@@ -307,7 +316,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       } else if (tray === 'staff') {
         cards = staffTray(html, st(), placesOf);
       } else if (tray === 'land') {
-        cards = landTray(html, st(), (side) => sim.cost({ type: 'expand', side }));
+        cards = landTray(html, { free: st().money === null, now: st().map.building, to: (side) => grown(st().map, side)?.building ?? null, price: (side) => sim.cost({ type: 'expand', side }), what: 'το κτίριο', most: GROW.maxW });
       }
     }
     const kind = hold ? `hold ${hold.type}` : plan ? `plan ${plan.step}` : editRoom !== null ? 'edit' : 'tools';
@@ -521,7 +530,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (!hold.touch && ptr) follow(); else aim(cx, cz);
     dirty = true;
   };
-  const refuse = (): void => { E.bubble.classList.remove('shake'); void E.bubble.offsetWidth; E.bubble.classList.add('shake'); };
+  const refuse = (): void => { voice.say('nope'); E.bubble.classList.remove('shake'); void E.bubble.offsetWidth; E.bubble.classList.add('shake'); };
   const drop = (many: boolean): void => {
     const h = hold; if (!h?.set) return;
     if (!h.check?.ok) { refuse(); return; }
@@ -529,7 +538,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (plan) {
       const before = h.src.k === 'plan' ? [...plan.items, h.src.item] : [...plan.items];
       remember(before);
-      plan.items.push(item); planDraw(); recheck();
+      plan.items.push(item); planDraw(); recheck(); voice.say('place');
       const required = ROOMS[plan.room].required, wasNeeded = h.src.k === 'new' && required.includes(h.type);
       const next = wasNeeded ? required.find((t) => !plan!.items.some((i) => i.type === t)) : undefined;
       if (many && h.src.k === 'new') { h.key = ''; h.set = !h.touch; follow(); return; }
@@ -539,7 +548,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     }
     const [w, d] = footprint(h.type, h.rot);
     const c: Command = h.src.k === 'item' ? { type: 'moveItem', id: h.src.id, x: h.x, z: h.z, rot: h.rot } : { type: 'placeItem', item, roomId: areaAt(h.x + w / 2, h.z + d / 2)?.id ?? null };
-    const res = sim.do(c);
+    const res = run(c);
     if (!res.ok) { h.check = res; showHold(); refuse(); return; }
     if (h.src.k === 'new' && h.type === 'reception_desk' && staffOf('receptionist') < placesOf('receptionist')) { endHold(); toast(`Ωραία ρεσεψιόν! ${STAFF.receptionist.need}`, I.happy, 'good'); tray = 'staff'; return; }
     if (many && h.src.k === 'new') { h.key = ''; follow(); dirty = true; return; }
@@ -591,7 +600,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     select(null);
     const order: Step[] = ['size', 'door', 'items'];
     if (order.indexOf(to) > 0) {
-      if (!p.rect) { toast('Πρώτα σχεδίασε το δωμάτιο στο πάτωμα', I.size); return; }
+      if (!p.rect) { voice.say('nope'); toast('Πρώτα σχεδίασε το δωμάτιο στο πάτωμα', I.size); return; }
       if (!p.rectCheck?.ok) { oops(p.rectCheck!, { room: p.room }); return; }
       p.slots = doorSlots(p);
       if (!p.slots.length) { toast('Από εδώ δεν μπορεί να μπει κανείς. Δοκίμασε πιο δίπλα!', I.door, 'bad'); return; }
@@ -603,7 +612,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       }
       if (to === 'items') { const c = flows(p, p.door); if (!c.ok) { oops(c); to = 'door'; } }
     }
-    p.step = to; p.hotSlot = -1;
+    p.step = to; p.hotSlot = -1; voice.say('tap', { weight: 1 });
     if (to === 'items') { // a changed size or door may not leave room for everything
       const keep: NewItem[] = [], n = p.items.length;
       for (const i of p.items) if (sim.checkPlanItem(p.room, p.rect!, p.door!, keep, i).ok) keep.push(i);
@@ -636,7 +645,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       left.splice(n, 1); cut = true;
     }
     if (cut) toast('Έβαλα όσα φτάνουν τα χρήματα', I.coin);
-    remember([...plan.items]); plan.items = left.map((i) => ({ ...i })); select(null); planDraw(); recheck();
+    remember([...plan.items]); plan.items = left.map((i) => ({ ...i })); select(null); planDraw(); recheck(); voice.say('place');
   };
   const finish = (): void => {
     const p = plan; if (!p?.rect || !p.door) return;
@@ -646,7 +655,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       oops(c); if (!c.ok && c.problem === 'missingItem' && c.item) take(c.item, { k: 'new' });
       return;
     }
-    const res = sim.do({ type: 'buildRoom', room: p.room, rect: p.rect, door: p.door, items: p.items });
+    const res = run({ type: 'buildRoom', room: p.room, rect: p.rect, door: p.door, items: p.items });
     if (!res.ok) { oops(res, { room: p.room }); return; }
     bp.party(p.rect.x, p.rect.z, p.rect.w, p.rect.d);
     const role = ROOMS[p.room].staff;
@@ -677,20 +686,22 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (hold) dropHold();
     if (plan) {
       const from = fwd ? plan.future : plan.past, to = fwd ? plan.past : plan.future, v = from.pop();
+      voice.say(v ? (fwd ? 'redo' : 'undo') : 'nope');
       if (v) { to.push([...plan.items]); plan.items = v; select(null); planDraw(); recheck(); }
       return;
     }
     const could = fwd ? sim.canRedo : sim.canUndo;
-    if (fwd ? sim.redo() : sim.undo()) toast(fwd ? 'Το ξαναέκανα' : 'Το πήρα πίσω', fwd ? I.redo : I.undo);
-    else if (could) toast(purse() === null ? 'Κάποιος είναι στη μέση. Περίμενε λίγο!' : 'Δεν γίνεται τώρα: κάποιος είναι στη μέση ή δεν φτάνουν τα χρήματα', I.x, 'bad');
+    if (fwd ? sim.redo() : sim.undo()) { voice.say(fwd ? 'redo' : 'undo'); toast(fwd ? 'Το ξαναέκανα' : 'Το πήρα πίσω', fwd ? I.redo : I.undo); }
+    else if (!could) voice.say('nope');
+    else toast(purse() === null ? 'Κάποιος είναι στη μέση. Περίμενε λίγο!' : 'Δεν γίνεται τώρα: κάποιος είναι στη μέση ή δεν φτάνουν τα χρήματα', I.x, 'bad');
     if (editRoom !== null && !roomOf(editRoom)) reset();
     dirty = true;
   };
-  const killItem = (i: Item): void => { const back = refund({ type: 'removeItem', id: i.id }), c = sim.do({ type: 'removeItem', id: i.id }); if (c.ok) { toast(`Έφυγε: ${ITEMS[i.type].name}${back}`, I.trash); if (sel?.k === 'item') select(null); } else if (c.problem === 'missingItem') toast('Το δωμάτιο δεν δουλεύει χωρίς αυτό', I.x, 'bad'); else oops(c, { item: i.type }); dirty = true; };
+  const killItem = (i: Item): void => { const back = refund({ type: 'removeItem', id: i.id }), c = run({ type: 'removeItem', id: i.id }); if (c.ok) { toast(`Έφυγε: ${ITEMS[i.type].name}${back}`, I.trash); if (sel?.k === 'item') select(null); } else if (c.problem === 'missingItem') toast('Το δωμάτιο δεν δουλεύει χωρίς αυτό', I.x, 'bad'); else oops(c, { item: i.type }); dirty = true; };
   const killRoom = (r: Room): void => {
     const n = r.queue.length + (r.patientId !== null ? 1 : 0);
     ask = { text: `Να γκρεμίσουμε: ${ROOMS[r.type].name};${n ? ` Έχει κόσμο: ${n}` : ''}`, yes: 'Γκρέμισέ το', act: () => {
-      const c = sim.do({ type: 'removeRoom', id: r.id });
+      const c = run({ type: 'removeRoom', id: r.id });
       if (c.ok) { bp.party(r.rect.x, r.rect.z, r.rect.w, r.rect.d); toast('Έγινε! Αν το μετάνιωσες, πάτα αναίρεση', I.demolish); select(null); } else oops(c, { room: r.type });
     } };
     dirty = true;
@@ -709,6 +720,7 @@ export function buildTools(ctx: BuildCtx): Tools {
         if (!c.ok) continue;
         if (plan) { const item = { type: cur.type, x, z, rot }; remember([...plan.items]); plan.items = [...others, item]; sel = { k: 'planItem', item }; planDraw(); recheck(); }
         else sim.do({ type: 'moveItem', id: (cur as Item).id, x, z, rot });
+        voice.say('tap', { weight: 4 }); // a turn sounds the same in the hand and on the floor
         dirty = true; return;
       }
     }
@@ -721,7 +733,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (!c.ok) { oops(c); return; }
     overPlot = side;
     ask = { text: `Να μεγαλώσουμε το νοσοκομείο ${side === 'e' ? 'στο πλάι' : 'μπροστά'};${purse() === null ? '' : ` Κοστίζει ${euro(price).replace(' ', '\u00a0')} και ο χώρος μένει για πάντα.`}`, yes: 'Ναι, μεγάλωσέ το', act: () => {
-      const r = sim.do({ type: 'expand', side });
+      const r = run({ type: 'expand', side });
       if (r.ok) { tray = null; toast('Το νοσοκομείο μεγάλωσε! Χωράνε κι άλλα δωμάτια', I.happy, 'good'); } else oops(r);
       dirty = true;
     } };
@@ -739,26 +751,28 @@ export function buildTools(ctx: BuildCtx): Tools {
   /** saves the running game; the button on the page tells how it goes */
   const saveNow = (): void => {
     if (!ctx.desk || saving === 'busy') return;
-    saving = 'busy'; ctx.desk.save((ok) => { saving = ok ? 'saved' : 'full'; draw(); setTimeout(() => { if (saving === 'saved') { saving = ''; dirty = true; } }, 2500); });
+    voice.say(null); saving = 'busy'; ctx.desk.save((ok) => { audio().play(ok ? 'save' : 'nope'); saving = ok ? 'saved' : 'full'; draw(); setTimeout(() => { if (saving === 'saved') { saving = ''; dirty = true; } }, 2500); });
   };
   /** takes the camera to somebody and opens the card */
   const show = (p: Person): void => { ctx.focus(p.x, p.z); if (plan || hold || editRoom !== null) return; demolish = false; tray = null; select({ k: 'person', id: p.id }); };
   const sendTo = (id: number, roomId: number): void => {
-    const r = roomOf(roomId), c = sim.do({ type: 'sendStaff', id, roomId });
+    const r = roomOf(roomId), c = run({ type: 'sendStaff', id, roomId });
     if (!c.ok) { oops(c); return; }
     sending = false; toast(`Πηγαίνει: ${r ? roomLabel(st(), r) : 'Ρεσεψιόν'}`, I.send, 'good');
   };
-  const act = (a: string): void => {
+  /** a button or its key; what it does has a sound of its own or sounds like a button */
+  const act = (a: string): void => voice.during(() => { voice.say('tap'); obey(a); });
+  const obey = (a: string): void => {
     const [name, arg] = a.split(':');
     dirty = true;
     switch (name) {
       case 'tray': { const same = tray === arg; if (demolish) demolish = false; select(null); tray = same ? null : (arg as Tray); if (tray === 'land') { const b = st().map.building; ctx.focus(b.x + b.w * 0.7, b.z + b.d * 0.75); } break; }
       case 'grow': askGrow(arg as GrowSide); break;
-      case 'room': { const l = lockOf(st(), arg as RoomType); if (l) { act(`locked:${arg}`); break; } if (plan?.items.length) break; card = null; startPlan(arg as RoomType); break; }
-      case 'locked': { const l = lockOf(st(), arg as RoomType); if (l?.by === 'research') card = 'lab'; else if (l) toast(`${ROOMS[arg as RoomType].name}: θα το βρεις ${l.level ? `στην πίστα ${l.level}` : 'αργότερα'}`, I.lock); break; }
+      case 'room': { const l = lockOf(st(), arg as RoomType); if (l) { act(`locked:${arg}`); break; } if (plan?.items.length) { voice.say('nope'); break; } card = null; startPlan(arg as RoomType); break; }
+      case 'locked': { const l = lockOf(st(), arg as RoomType); if (l?.by === 'research') card = 'lab'; else if (l) voice.say('nope'), toast(`${ROOMS[arg as RoomType].name}: θα το βρεις ${l.level ? `στην πίστα ${l.level}` : 'αργότερα'}`, I.lock); break; }
       case 'take': if (hold?.type === arg) dropHold(); else { tray = null; take(arg as ItemType, { k: 'new' }); } break;
       case 'hands': if (!plan && !hold) { reset(); tray = 'staff'; } break;
-      case 'hire': { const c = sim.do({ type: 'hire', role: arg as StaffRole }); if (c.ok) toast(`Καλώς ήρθες! ${STAFF[arg as StaffRole].name} στη δουλειά`, I.happy, 'good'); else oops(c); break; }
+      case 'hire': { const c = run({ type: 'hire', role: arg as StaffRole }); if (c.ok) toast(`Καλώς ήρθες! ${STAFF[arg as StaffRole].name} στη δουλειά`, I.happy, 'good'); else oops(c); break; }
       case 'undo': undo(false); break;
       case 'redo': undo(true); break;
       case 'demolish': { const on = !demolish; reset(); demolish = on; break; }
@@ -770,8 +784,11 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'forth': goStep(plan?.step === 'size' ? 'door' : 'items'); break;
       case 'auto': autoFurnish(); break;
       case 'finish': finish(); break;
-      case 'speed': setSpeed(Number(arg) as Speed); break;
-      case 'evening': evening = !evening; ctx.setEvening(evening); break;
+      case 'speed': voice.say('switch'); setSpeed(Number(arg) as Speed); break;
+      case 'faster': voice.say('switch'); setSpeed(!speed ? lastSpeed : speed === 4 ? 1 : (speed * 2) as Speed); break;
+      case 'mute': voice.say('switch'); toggleMute(); break;
+      case 'sound': case 'music': voice.say('switch'); toggleOne(name); break;
+      case 'evening': voice.say('switch'); evening = !evening; ctx.setEvening(evening); break;
       case 'yes': { const f = ask?.act; ask = null; f?.(); break; }
       case 'no': ask = null; break;
       case 'menu': if (ctx.newGame) { reset(); card = 'menu'; page = 'home'; } break;
@@ -779,15 +796,15 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'page': page = arg as Page; break;
       case 'pick': pick = Number(arg); break;
       case 'next': ctx.newGame?.(arg as NewGame); break;
-      case 'calm': { const on = !(ctx.startMenu ? calmWanted() : st().calm); keepCalm(on); if (!ctx.startMenu) sim.do({ type: 'setCalm', on }); break; }
+      case 'calm': { voice.say('switch'); const on = !(ctx.startMenu ? calmWanted() : st().calm); keepCalm(on); if (!ctx.startMenu) run({ type: 'setCalm', on }); break; }
       case 'lab': case 'book': if (hold) dropHold(); card = name; break;
       case 'find': { // another choice starts from the beginning
-        const go = (): void => { const c = sim.do({ type: 'research', room: arg as RoomType }); if (!c.ok) oops(c); }, r = st().research;
+        const go = (): void => { const c = run({ type: 'research', room: arg as RoomType }); if (!c.ok) oops(c); }, r = st().research;
         if (r.current === arg) break;
         if (r.current && r.progress > 0.1) ask = { text: 'Να αλλάξουμε έρευνα; Θα αρχίσει από την αρχή.', yes: 'Ναι, άλλαξέ τη', act: go }; else go();
         break;
       }
-      case 'answer': { const c = sim.do({ type: 'answer', accept: arg === 'yes' }); if (!c.ok) oops(c); break; }
+      case 'answer': { const c = run({ type: 'answer', accept: arg === 'yes' }); if (!c.ok) oops(c); break; }
       case 'happening': { // the next one of them at every press
         const h = st().happening; if (!h) break;
         const list = st().people.filter((p) => (h.kind === 'vip' ? p.kind === 'vip' : p.urgent) && p.activity !== 'leaving');
@@ -799,14 +816,14 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'goto': { const r = roomOf(Number(arg)); card = null; if (r) { ctx.focus(r.rect.x + r.rect.w / 2, r.rect.z + r.rect.d / 2); if (!plan && !hold && editRoom === null) { demolish = false; tray = null; select({ k: 'room', id: r.id }); } } break; }
       case 'send': if (sel?.k === 'person') { const p = personOf(sel.id); sending = !sending; following = null; good = p ? st().rooms.filter((r) => canGo(p, r).ok) : []; } break;
       case 'sendto': if (sel?.k === 'person') sendTo(sel.id, Number(arg)); break;
-      case 'repair': if (sel?.k === 'room') { const c = sim.do({ type: 'repair', roomId: sel.id }); if (c.ok) toast('Ο επιστάτης έρχεται!', I.wrench, 'good'); else oops(c); } break;
+      case 'repair': if (sel?.k === 'room') { const c = run({ type: 'repair', roomId: sel.id }); if (c.ok) toast('Ο επιστάτης έρχεται!', I.wrench, 'good'); else oops(c); } break;
       case 'q': { const id = Number(arg); inLine = inLine === id ? null : id; break; }
       case 'qmove': {
         const station = sel?.k === 'room' || sel?.k === 'item' ? sel.id : -1, q = queueOf(station), i = q.indexOf(inLine ?? -1); if (i < 0) break;
         moveInQueue(station, inLine!, clamp(arg === 'first' ? 0 : i + (arg === 'up' ? -1 : 1), 0, q.length - 1)); break;
       }
       case 'foldfirst': firstFolded = !firstFolded; break;
-      case 'new': { const n = /^level(\d+)$/.exec(arg); if (n && !levelOpen(Number(n[1]))) break; const go = (): void => ctx.newGame?.(arg as NewGame); if (card === 'start' || st().level?.result === 'lost') go(); else askNew(go); break; }
+      case 'new': { const n = /^level(\d+)$/.exec(arg); if (n && !levelOpen(Number(n[1]))) { voice.say('nope'); break; } const go = (): void => ctx.newGame?.(arg as NewGame); if (card === 'start' || st().level?.result === 'lost') go(); else askNew(go); break; }
       case 'again': askNew(() => ctx.newGame?.(again())); break;
       case 'retry': ctx.newGame?.(again()); break;
       case 'levels': reset(); card = ctx.startMenu ? 'start' : 'menu'; page = 'levels'; pick = nextLevel(); break;
@@ -817,11 +834,12 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'games': ctx.toGames?.(); break;
       case 'goals': goalsFolded = !goalsFolded; break;
       case 'purse': money = !money; break;
+      case 'advice': { const a = advice(st(), advised); if (a) { reset(); act(a.act); } break; }
       case 'first': { const v = firstSteps(st())[Number(arg)]; if (!v || v.ok) break; reset(); act(v.act); break; }
       case 'follow': if (sel?.k === 'person') following = following === sel.id ? null : sel.id; break;
       case 'fire': if (sel?.k === 'person') {
         const p = personOf(sel.id); if (!p) break;
-        ask = { text: `Να φύγει από τη δουλειά: ${personName(p)};`, yes: 'Ναι, γεια σου!', act: () => { const c = sim.do({ type: 'fire', id: p.id }); if (c.ok) { toast(`Γεια σου, ${personName(p)}!`, I.staff); select(null); } else oops(c); } };
+        ask = { text: `Να φύγει από τη δουλειά: ${personName(p)};`, yes: 'Ναι, γεια σου!', act: () => { const c = run({ type: 'fire', id: p.id }); if (c.ok) { toast(`Γεια σου, ${personName(p)}!`, I.staff); select(null); } else oops(c); } };
       } break;
       case 'editroom': if (sel?.k === 'room') { const id = sel.id, r = roomOf(id); reset(); editRoom = id; if (r) reveal(r.rect); } break;
       case 'killroom': if (sel?.k === 'room') { const r = roomOf(sel.id); if (r) killRoom(r); } break;
@@ -832,7 +850,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'turnitem': turnItem(); break;
       case 'killitem':
         if (sel?.k === 'item') { const i = itemOf(sel.id); if (i) killItem(i); }
-        else if (sel?.k === 'planItem' && plan) { const i = sel.item; remember([...plan.items]); plan.items = plan.items.filter((v) => v !== i); select(null); planDraw(); recheck(); }
+        else if (sel?.k === 'planItem' && plan) { const i = sel.item; voice.say('remove'); remember([...plan.items]); plan.items = plan.items.filter((v) => v !== i); select(null); planDraw(); recheck(); }
         break;
     }
   };
@@ -847,13 +865,14 @@ export function buildTools(ctx: BuildCtx): Tools {
   /** cards that can simply be put away */
   const foldable = (): boolean => card === 'menu' || card === 'lab' || card === 'book';
   ui.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) { if (e.target === E.ask) { ask = null; dirty = true; } else if (e.target === E.card && foldable()) act('resume'); if (dirty) draw(); return; }
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) { if (e.target === E.ask) act('no'); else if (e.target === E.card && foldable()) act('resume'); if (dirty) draw(); return; }
     if ((e as PointerEvent).pointerType) touch = (e as PointerEvent).pointerType !== 'mouse';
     if (e.detail > 1 && E.bar.contains(b) && performance.now() - barAt < 600) return; // a double click must not hit the button that just appeared there
     if (e.detail > 0) b.blur(); // so Space keeps meaning pause after a mouse click
     ptr = null;
     const what = b.dataset.act!; if (E.toasts.contains(b)) b.remove();
-    act(what); draw();
+    const off = b.getAttribute('aria-disabled') === 'true'; // some of them still say why not
+    voice.during(() => { if (off) voice.say('nope', { weight: 0.5 }); act(what); }); draw();
   });
   ui.addEventListener('wheel', (e) => { // an ordinary mouse wheel moves the card strips sideways
     const s = (e.target as HTMLElement).closest('.bt-scroll'); if (s && Math.abs(e.deltaY) > Math.abs(e.deltaX)) s.scrollLeft += e.deltaY;
@@ -882,6 +901,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   // ---- a person in the hand
   const pickup = (d: Drag & { k: 'staff' }): void => {
     const p = personOf(d.pid); if (!p) return;
+    audio().play('pick');
     if (tray || sel) { tray = null; select(null); }
     good = st().rooms.filter((r) => canGo(p, r).ok); dirty = true;
   };
@@ -916,7 +936,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   const letGo = (d: Drag & { k: 'staff' }): void => {
     const p = personOf(d.pid), h = underHand(d.x, d.y); carry.hideChip();
     if (!p || !d.moved || d.dead || !h.at) return;
-    const c = sim.do({ type: 'dropStaff', id: p.id, x: h.at.x, z: h.at.z });
+    const c = run({ type: 'dropStaff', id: p.id, x: h.at.x, z: h.at.z });
     if (c.ok) toast(h.room ? `Έφτασε: ${h.say}` : h.say, I.hand, 'good'); else oops(c);
   };
   const nearGhost = (x: number, y: number): boolean => {
@@ -965,10 +985,10 @@ export function buildTools(ctx: BuildCtx): Tools {
   };
   const onUp = (e: PointerEvent): void => {
     down.delete(e.pointerId); shift = e.shiftKey;
-    if (right && e.button === 2) { if (hold && Math.hypot(e.clientX - right.x, e.clientY - right.y) < SLOP) turn(); right = null; }
+    if (right && e.button === 2) { if (hold && Math.hypot(e.clientX - right.x, e.clientY - right.y) < SLOP) act('rotate'); right = null; }
     if (!drag || e.pointerId !== drag.id) return;
     if (e.type === 'pointercancel') { if (drag.k === 'handle' || drag.k === 'move') setRect(drag.from); }
-    else if (drag.k === 'staff') { drag.x = e.clientX; drag.y = e.clientY; letGo(drag); } else { if (drag.moved) point(e); applyDrag(); }
+    else if (drag.k === 'staff') { drag.x = e.clientX; drag.y = e.clientY; const d = drag; voice.during(() => letGo(d)); } else { if (drag.moved) { point(e); if (drag.k !== 'ghost') audio().play('tap'); } applyDrag(); }
     carry.hideChip();
     drag = null; bp.hotHandle(-1); ctx.setCameraDragEnabled(true); dirty = true;
   };
@@ -992,6 +1012,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       return;
     }
     if (e.altKey) return;
+    if (e.code === 'KeyM') { if (!e.repeat) { act('mute'); draw(); } return; } // also in front of a menu
     if (e.code === 'Escape' && line.busy) { line.cancel(); return; }
     if (e.code === 'Escape' && drag?.k === 'staff' && drag.moved) { drag.dead = true; carry.hideChip(); return; }
     if (ask || card) {
@@ -1003,19 +1024,19 @@ export function buildTools(ctx: BuildCtx): Tools {
     const free = !plan && !hold && editRoom === null;
     switch (e.code) {
       case 'Escape': cancel(); break;
-      case 'KeyR': if (hold) turn(); else if (sel) turnItem(); break;
+      case 'KeyR': if (hold) act('rotate'); else if (sel) act('turnitem'); break;
       case 'Enter': if (onButton) return; if (hold) drop(false); else if (plan) act(plan.step === 'items' ? 'finish' : 'forth'); break;
-      case 'Space': if (onButton) return; e.preventDefault(); setSpeed(speed ? 0 : lastSpeed); break;
-      case 'Digit1': setSpeed(1); break;
-      case 'Digit2': setSpeed(2); break;
-      case 'Digit3': setSpeed(4); break;
+      case 'Space': if (onButton) return; e.preventDefault(); act(`speed:${speed ? 0 : lastSpeed}`); break;
+      case 'Digit1': act('speed:1'); break;
+      case 'Digit2': act('speed:2'); break;
+      case 'Digit3': act('speed:4'); break;
       case 'KeyL': act('evening'); break;
       case 'KeyB': if (free) act('tray:rooms'); break;
       case 'KeyN': if (free) act('tray:items'); break;
       case 'KeyP': if (free) act('tray:staff'); break;
       case 'KeyG': if (free) act('tray:land'); break;
       case 'KeyX': if (free) act('demolish'); break;
-      case 'KeyM': act('menu'); break;
+      case 'KeyO': act('menu'); break;
       case 'KeyH': act('book'); break;
       case 'KeyJ': if (toFind(st()).length) act('lab'); break;
       case 'Delete': if (sel?.k === 'item' || sel?.k === 'planItem') act('killitem'); break;
@@ -1023,11 +1044,15 @@ export function buildTools(ctx: BuildCtx): Tools {
     }
     draw();
   };
-  addEventListener('keydown', onKey); addEventListener('keyup', onKey);
+  const onKeys = (e: KeyboardEvent): void => voice.during(() => onKey(e), e.repeat);
+  addEventListener('keydown', onKeys); addEventListener('keyup', onKeys);
+  followSwitches(() => { dirty = true; });
   const onBlur = (): void => { shift = false; };
   addEventListener('blur', onBlur);
+  const onResize = (): void => { dirty = true; }; // a turned phone has room for other buttons
+  addEventListener('resize', onResize);
 
-  const onTap = (x: number, y: number): boolean => { const used = tap(x, y); if (dirty) draw(); return used; };
+  const onTap = (x: number, y: number): boolean => { const used = voice.during(() => tap(x, y)); if (dirty) draw(); return used; };
   const tap = (x: number, y: number): boolean => {
     if (ask || card) return true;
     if (dragged) return true;
@@ -1041,10 +1066,10 @@ export function buildTools(ctx: BuildCtx): Tools {
       const p = plan, g = ctx.groundAt(x, y);
       if (p.step === 'size' && !p.rect && g) { // a simple tap gives the smallest room there
         const b = st().map.building, [w, d] = ROOMS[p.room].min;
-        if (inRect(b, g.x, g.z)) setRect({ x: clamp(Math.round((g.x - w / 2) / TILE) * TILE, b.x, b.x + b.w - w), z: clamp(Math.round((g.z - d / 2) / TILE) * TILE, b.z, b.z + b.d - d), w, d });
+        if (inRect(b, g.x, g.z)) voice.say('tap'), setRect({ x: clamp(Math.round((g.x - w / 2) / TILE) * TILE, b.x, b.x + b.w - w), z: clamp(Math.round((g.z - d / 2) / TILE) * TILE, b.z, b.z + b.d - d), w, d });
       } else if (p.step === 'door') {
         const free = slotAt(x, y);
-        if (free >= 0) { p.door = p.slots[free]; p.hotSlot = -1; showPlan(); dirty = true; } else toast('Πάτα πάνω σε έναν κίτρινο τοίχο', I.door);
+        if (free >= 0) { voice.say('tap'); p.door = p.slots[free]; p.hotSlot = -1; showPlan(); dirty = true; } else { voice.say('nope'); toast('Πάτα πάνω σε έναν κίτρινο τοίχο', I.door); }
       } else if (p.step === 'items') { const i = planItemAt(x, y); select(i ? { k: 'planItem', item: i } : null); }
       return true;
     }
@@ -1066,7 +1091,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     const plot = plotAt(x, y);
     if (plot) { askGrow(plot); return true; }
     const s = hit(x, y, true), had = !!(sel || tray);
-    tray = null; select(s);
+    tray = null; select(s); if (s?.k === 'person') voice.say(null, { weight: 2 }); // the main file pokes them, with the sound
     return !!s || had;
   };
   const hit = (x: number, y: number, people: boolean): Selection => {
@@ -1186,7 +1211,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       dirty = true;
       if (e.type === 'paid' || e.type === 'help' || e.type === 'wages') ledger.event(e.type, e.amount, st().tick);
       if (card === 'start') return; // only a backdrop
-      if (e.type === 'levelWon' || e.type === 'levelLost') { reset(); money = false; card = e.type === 'levelWon' ? 'won' : 'lost'; if (card === 'won' && st().level) { keepStars(st().level!.id, Math.max(1, st().level!.stars ?? 1)); pick = nextLevel(); } paper = card === 'won' && !calm ? confetti() : ''; draw(); return; }
+      if (e.type === 'levelWon' || e.type === 'levelLost') { reset(); money = false; card = e.type === 'levelWon' ? 'won' : 'lost'; if (card === 'won' && st().level) { keepStars(st().level!.id, Math.max(1, st().level!.stars ?? 1)); pick = nextLevel(); } paper = card === 'won' && !calm ? confetti() : ''; if (card === 'won') voice.won(Math.max(1, st().level?.stars ?? 1)); else audio().play('lose'); draw(); return; }
       if (e.type === 'paid') coinAt(e.personId, `+${euro(e.amount)}`);
       news.event(e);
       const bump = e.type === 'paid' ? '.bt-purse' : e.type === 'cured' || e.type === 'leftAngry' ? `[data-s="${e.type}"]` : '';
@@ -1201,7 +1226,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       canvas.removeEventListener('pointerup', onUp, { capture: true });
       canvas.removeEventListener('pointercancel', onUp, { capture: true });
       canvas.removeEventListener('pointerleave', onLeave);
-      removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('blur', onBlur);
+      removeEventListener('keydown', onKeys); removeEventListener('keyup', onKeys); removeEventListener('blur', onBlur); removeEventListener('resize', onResize);
       canvas.style.cursor = '';
       line.dispose(); carry.dispose();
       foot.mesh.geometry.dispose(); mark.mesh.geometry.dispose(); (foot.mesh.material as THREE.Material).dispose(); (mark.mesh.material as THREE.Material).dispose();

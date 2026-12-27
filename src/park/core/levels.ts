@@ -24,16 +24,16 @@ const FIRST: ParkLevel[] = [
   { id: 12, name: 'Πεινάμε και διψάμε!', intro: 'Οι βόλτες ανοίγουν την όρεξη. Βάλε ποπ κορν, λεμονάδες και τουαλέτες δίπλα στο μονοπάτι!', money: 3500, arrivals: 14, goal: { kind: 'shops', n: 3 }, loseAt: -1, stars: [5, 8], lesson: 'shops', map: smallPark(), ready: street(false) },
   { id: 13, name: 'Λάμπει το πάρκο', intro: 'Πέφτουν χαρτάκια και τα παιχνίδια κουράζονται. Πάρε καθαριστή και μηχανικό, βάλε κάδους και κάνε τον κόσμο χαρούμενο!', money: 3000, arrivals: 14, goal: { kind: 'happy', n: 15 }, loseAt: -1, stars: [7, 10], lesson: 'tidy', map: smallPark(), ready: street(true) },
   { id: 15, name: 'Λουλούδια παντού', intro: 'Ένα όμορφο πάρκο κάνει τον κόσμο να χαμογελά. Στόλισέ το με λουλούδια, δέντρα και ό,τι άλλο σου αρέσει!', money: 2500, arrivals: 14, goal: { kind: 'pretty', n: 4 }, loseAt: -1, stars: [4, 7], lesson: 'pretty', map: smallPark(), ready: street(true) },
-  { id: 14, name: 'Ο κουμπαράς του πάρκου', intro: 'Κάθε βόλτα και κάθε ποπ κορν φέρνει χρήματα. Διάλεξε όποιο παιχνίδι θέλεις, και γέμισε τον κουμπαρά!', money: 6500, arrivals: 16, goal: { kind: 'earned', n: 500 }, loseAt: -1, stars: [7, 11], lesson: 'money', map: smallPark(), ready: street(true).filter((c) => c.type !== 'buildAttraction' || c.what !== 'carousel') },
+  { id: 14, name: 'Ο κουμπαράς του πάρκου', intro: 'Κάθε βόλτα και κάθε ποπ κορν φέρνει χρήματα. Διάλεξε όποιο παιχνίδι θέλεις, και γέμισε τον κουμπαρά!', money: 6500, arrivals: 16, goal: { kind: 'earned', n: 1000 }, loseAt: -1, stars: [7, 11], lesson: 'money', map: smallPark(), ready: street(true).filter((c) => c.type !== 'buildAttraction' || c.what !== 'carousel') },
   { id: 16, name: 'Το πρώτο τρενάκι', intro: 'Τσουφ τσουφ! Διάλεξε ένα έτοιμο τρενάκι, βάλε την είσοδό του δίπλα στο μονοπάτι και άκου τις χαρούμενες φωνές!', money: 9000, arrivals: 16, goal: { kind: 'coaster', n: 12 }, loseAt: -1, stars: [6, 9], lesson: 'coaster', ready: [road(34, 24, 2, 20), road(18, 24, 34, 2), one('carousel', 18, 14), one('popcorn', 24, 26, 2), one('lemonade', 42, 26, 2)] },
   { id: 1, name: 'Το πρώτο μας πάρκο', intro: 'Τα έμαθες όλα! Φτιάξε ένα μεγάλο πάρκο από την αρχή και κάνε τους επισκέπτες να γελάσουν.', money: START_MONEY, arrivals: 14,
     goal: { kind: 'happy', n: 70 }, loseAt: 5, stars: [13, 20] },
   { id: 3, name: 'Το πιο όμορφο πάρκο', intro: 'Λουλούδια, καθαρά μονοπάτια, πολλά παιχνίδια και χαρούμενα πρόσωπα. Φτάσε τον πιο ψηλό βαθμό!', money: 16000, arrivals: 15,
     goal: { kind: 'rating', n: 85 }, loseAt: 5, stars: [17, 25] },
-  { id: 2, name: 'Απ’ όλα έχει το πάρκο', intro: 'Καρουζέλ, ρόδα, φλιτζανάκια, πειρατικό και συγκρουόμενα. Βάλε όσα περισσότερα μπορείς!', money: 15000, arrivals: 14,
+  { id: 2, name: 'Απ’ όλα έχει το πάρκο', intro: 'Καρουζέλ, ρόδα, φλιτζανάκια, πειρατικό και συγκρουόμενα. Βάλε όσα περισσότερα μπορείς!', money: 11500, arrivals: 14,
     goal: { kind: 'rides', n: 4 }, loseAt: 5, stars: [19, 28] },
   { id: 4, name: 'Γιορτή στο πάρκο', intro: 'Όλοι έμαθαν για το πάρκο σου και έρχονται μαζί. Κράτα τις ουρές μικρές και τον κόσμο χαρούμενο!', money: 13000, arrivals: 17, goal: { kind: 'happy', n: 200 }, loseAt: 5, stars: [22, 31] },
-  { id: 5, name: 'Και τα πέντε!', intro: 'Πέντε μεγάλα παιχνίδια θέλουν πολλά χρήματα. Μάζεψε, χτίσε και μην αφήσεις τίποτα χαλασμένο!', money: 16000, arrivals: 17, goal: { kind: 'rides', n: 5 }, loseAt: 5, stars: [26, 36] },
+  { id: 5, name: 'Και τα πέντε!', intro: 'Πέντε μεγάλα παιχνίδια θέλουν πολλά χρήματα. Μάζεψε, χτίσε και μην αφήσεις τίποτα χαλασμένο!', money: 10000, arrivals: 17, goal: { kind: 'rides', n: 5 }, loseAt: 5, stars: [26, 36] },
 ];
 /** Places on the map of levels, in the order they are played. */
 export interface ParkChapter { name: string; about: string; levels: ParkLevel[] }

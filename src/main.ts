@@ -7,10 +7,12 @@ import './ui.css';
 import { buildCamera } from './camera';
 import { buildLighting } from './lighting';
 import { buildPipeline, type Quality } from './pipeline';
+import { SHADOW, buildGovernor, startQuality, tooSoon } from './device';
 import { loadGlb } from './loader';
 import { createSim, demoLayout, loadSim } from './core/index';
 import { ROOMS, START_MONEY } from './core/catalog';
 import { LEVELS, bigMap, levelOf } from './core/levels';
+import { played } from './player';
 import { HOSPITAL as SAVE, buildDesk, goKey } from './saves';
 import { gameName } from './build/screens';
 import { pageIn } from './build/home';
@@ -21,6 +23,10 @@ import { buildBubbles } from './render/bubbles';
 import { buildTools, type NewGame, type Speed } from './build/index';
 import { calmWanted } from './build/progress';
 import { euro } from './build/texts';
+import { audio } from './audio/engine';
+import { HospitalSound } from './audio/hospital';
+import type { Audio } from './audio/types';
+import './small.css';
 
 const q = new URLSearchParams(location.search);
 const STEP = 1 / TICKS_PER_SECOND;
@@ -66,14 +72,6 @@ function openGame(): { sim: SimApi; backdrop: boolean; menu?: boolean } {
   return { sim: loadSim(sim.save()), backdrop: false };
 }
 
-/** Integrated and phone GPUs start one step lower; the automatic check can still move them down. */
-async function isSmallGpu(): Promise<boolean> {
-  try {
-    const info = (await navigator.gpu?.requestAdapter())?.info;
-    return !info || /intel|qualcomm|arm|img/i.test(info.vendor);
-  } catch { return true; }
-}
-
 function loadingScreen(): () => void {
   const el = document.createElement('div');
   el.id = 'load'; el.innerHTML = '<i></i>'; el.setAttribute('aria-label', 'Φορτώνει');
@@ -94,11 +92,11 @@ async function start(): Promise<void> {
   renderer.info.autoReset = false;
 
   const scene = new THREE.Scene();
-  const light = buildLighting(scene, renderer, { follow: true });
+  const light = buildLighting(scene, renderer, { follow: true, taps: SHADOW.taps, shadowSize: SHADOW.size });
   const evening = q.has('evening') || !!levelOf(state)?.evening;
   light.setEvening(evening, true);
   const rig = buildCamera(canvas, { yaw: null });
-  const [props, crowd, small] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/props.glb'), loadCrowd(renderer), isSmallGpu()]);
+  const [props, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/props.glb'), loadCrowd(renderer), startQuality()]);
   const world = buildWorld(scene, props, { light, rig });
   world.setOpenCorridor(true); // people queue there, so walls in front of a corridor drop too
   world.sync(state);
@@ -123,6 +121,7 @@ async function start(): Promise<void> {
 
   // ---- menus and building tools
   let speed: Speed = 1;
+  const place = new HospitalSound(audio(), () => performance.now() / 1000);
   // Two open tabs share one saved game: only the one played last may write it.
   const me = `${Date.now()}.${Math.random()}`;
   const claim = (): void => { if (crowdTest) return; try { localStorage.setItem(`${SAVE}.owner`, me); } catch { /* blocked */ } };
@@ -138,6 +137,7 @@ async function start(): Promise<void> {
   };
   let leaving = false, wonAt = state.level?.result === 'won' ? state.tick : 0;
   const opened = pageIn(location.hash); if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  place.backdrop = backdrop; place.menu = !!menu || !!opened;
   /** the address without what belonged to this game only */
   const kept = (): string => { const to = new URLSearchParams(q); for (const k of ['fresh', 'new', 'crowd']) to.delete(k); return to.size ? `?${to}` : ''; };
   const again = (search = kept()): void => { leaving = true; location.replace(location.pathname + search); };
@@ -149,13 +149,14 @@ async function start(): Promise<void> {
     worth: () => state.level?.result !== 'lost' && state.tick - (state.level?.result === 'won' ? wonAt : 0) > 60 * TICKS_PER_SECOND,
     write: (json) => { localStorage.setItem(SAVE, json); sessionStorage.setItem(FRESH, '1'); }, reload: () => again(),
   });
+  const count = (): void => { if (!backdrop && !crowdTest) played('hospital', `${state.seed}.${state.level?.id ?? 0}`); };
   const tools = buildTools({
     sim, desk, openPage: opened, scene, camera: rig.camera, canvas, propsGltf: props, groundAt, pickPerson, pickItem,
     pickRoom: (x, y) => { const g = groundAt(x, y); return g ? world.roomAt(g.x, g.z) : null; },
     setCameraDragEnabled: (on) => rig.setDragEnabled(on),
     headOf: (id, out) => crowd.headOf(id, out),
     hide: (ref) => world.setGhostHidden(ref?.item ?? ref?.room ?? null),
-    setSpeed: (v) => { speed = v; },
+    setSpeed: (v) => { speed = v; if (v) { place.menu = false; count(); } }, // time runs again: the start menu is gone
     setEvening: (on) => light.setEvening(on),
     focus: (x, z) => rig.focus(x, z),
     newGame: (kind) => {
@@ -168,9 +169,10 @@ async function start(): Promise<void> {
     startMenu: backdrop, openMenu: menu || !!opened,
     evening,
   });
+  if (!menu && !opened) count(); // no menu in front: time runs from the start
   rig.onTap = (x, y) => {
     const id = tools.active ? null : pickPerson(x, y);
-    if (id !== null) crowd.poke(id);
+    if (id !== null) { crowd.poke(id); audio().play('poke'); }
     tools.onTap(x, y);
   };
   rig.onHover = (x, y, mouse) => {
@@ -183,7 +185,8 @@ async function start(): Promise<void> {
   canvas.addEventListener('pointerleave', () => { crowd.setHover(null); world.setHighlight(null); });
 
   // ---- quality
-  const pipe = buildPipeline(renderer, scene, rig.camera, wanted ?? (matchMedia('(pointer:coarse)').matches || small ? 'medium' : 'high'), { proxies: true });
+  const pipe = buildPipeline(renderer, scene, rig.camera, wanted ?? first, { proxies: true });
+  const govern = buildGovernor(pipe);
   light.key.shadow.autoUpdate = false; // by hand: every frame on high, every second one otherwise
   const resize = (): void => { rig.resize(innerWidth, innerHeight); pipe.resize(innerWidth, innerHeight); };
   addEventListener('resize', resize);
@@ -195,7 +198,7 @@ async function start(): Promise<void> {
 
   // ---- the loop
   const head = new THREE.Vector3();
-  let t = 0, real = 0, acc = 0, last = performance.now(), n = 0, frames = 0, span = 0, slow = 0, warm = 0, shown = false;
+  let t = 0, real = 0, acc = 0, last = performance.now(), n = 0, frames = 0, span = 0, shown = false;
   /** free play: the doors open once somebody works at a desk, in a gp room and in a room that treats (a level does this by itself) */
   const canOpen = (): boolean => state.desks.some((d) => d.staffId !== null) && (['diagnose', 'treat'] as const).every((stage) => state.rooms.some((r) => r.staffId !== null && ROOMS[r.type].stage === stage));
   const tick = (): void => {
@@ -205,10 +208,12 @@ async function start(): Promise<void> {
     for (const e of sim.drainEvents()) {
       if (e.type === 'levelWon') wonAt = state.tick;
       if (e.type === 'cured' && crowd.headOf(e.personId, head)) bubbles.confetti(head);
+      place.event(state, e);
       tools.onEvent(e);
     }
   };
   const frame = (now: number): void => {
+    if (tooSoon(now - last)) return;
     const wall = Math.min((now - last) / 1000, 0.5), dt = Math.min(wall, 0.1), sdt = dt * speed;
     last = now; real += dt; t += sdt; acc += sdt;
     while (acc >= STEP) { tick(); acc -= STEP; }
@@ -220,6 +225,7 @@ async function start(): Promise<void> {
     crowd.sync(state.people, acc / STEP, t, sdt, rig.camera);
     bubbles.sync(state.people, t, sdt, rig.camera);
     tools.update(real, dt);
+    place.update(state, rig.view, rig.camera.fov, rig.camera.aspect, speed, light.evening);
     if (pipe.quality === 'high' || (n++ & 1) === 0) light.key.shadow.needsUpdate = true;
     renderer.info.reset();
     pipe.render();
@@ -229,16 +235,12 @@ async function start(): Promise<void> {
     frames++; span += wall;
     if (span < 1) return;
     window.__game.fps = Math.round(frames / span);
-    frames = 0; span = 0; warm++;
-    // step down only after a steady stretch of slowness, never because the tab was in the background
-    if (!wanted && warm > 4 && !document.hidden && document.hasFocus()) {
-      slow = window.__game.fps < 42 ? slow + 1 : 0;
-      if (slow >= 4 && pipe.quality !== 'low') { pipe.setQuality(pipe.quality === 'high' ? 'medium' : 'low'); slow = 0; warm = 0; }
-    }
+    frames = 0; span = 0;
+    if (!wanted) govern(window.__game.fps);
   };
 
   window.__game = {
-    sim, world, crowd, rig, tools, fps: 0,
+    sim, world, crowd, rig, tools, sound: audio(), place, fps: 0,
     info: () => ({ fps: window.__game.fps, quality: pipe.quality, people: state.people.length, draws: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, crowd: { ...crowd.stats }, px: [canvas.width, canvas.height] }),
     /** Real cost of a frame in ms (CPU + GPU), not limited by the screen or a hidden tab. */
     async bench(count = 40, quality) {
@@ -264,7 +266,7 @@ async function start(): Promise<void> {
 }
 
 interface Debug {
-  sim: SimApi; world: ReturnType<typeof buildWorld>; crowd: Awaited<ReturnType<typeof loadCrowd>>; rig: ReturnType<typeof buildCamera>; tools: ReturnType<typeof buildTools>;
+  sim: SimApi; world: ReturnType<typeof buildWorld>; crowd: Awaited<ReturnType<typeof loadCrowd>>; rig: ReturnType<typeof buildCamera>; tools: ReturnType<typeof buildTools>; sound: Audio; place: HospitalSound;
   fps: number; info(): object; bench(count?: number, quality?: Quality): Promise<{ ms: number; cpu: number }>;
 }
 declare global { interface Window { __game: Debug } }

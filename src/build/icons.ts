@@ -53,6 +53,9 @@ export const I = {
   calm: s('<path d="M5 23C4 11 11 5 23.500 5 24 17 17.500 23.500 7.500 21.500" fill="#7CC96B" stroke="#3F8F5B" stroke-width="2.400"/><path d="M5 24c2-6 6-9.500 11-12" stroke="#3F8F5B" stroke-width="2.400"/>'),
   smoke: s('<path d="M8 23a4.500 4.500 0 0 1-.6-9 6 6 0 0 1 11.500-2 5 5 0 0 1 1.100 11z" fill="#A9B5C2" stroke="#5D6B7C" stroke-width="2.400"/><path d="M11 5.500c0-1.500 1.500-2.500 3-1.500" stroke="#A9B5C2" stroke-width="2.400"/>'),
   send: s('<path d="M4 14h15M13.500 7.500 20 14l-6.500 6.500" stroke-width="3.600"/><path d="M24.500 5v18" stroke-width="3.200"/>'),
+  sound: s('<path d="M4 10.500h4.500L15 5v18l-6.500-5.500H4z" fill="#7FD6CF" stroke="#2FA7A0" stroke-width="2.600"/><path d="M19 10.500a5.500 5.500 0 0 1 0 7M22 7a10.500 10.500 0 0 1 0 14" stroke="#FF9F45" stroke-width="2.800"/>'),
+  mute: s('<path d="M4 10.500h4.500L15 5v18l-6.500-5.500H4z" fill="#E4E9F2" stroke="#5D6B7C" stroke-width="2.600"/><path d="m19 11 6 6M25 11l-6 6" stroke="#E5484D" stroke-width="3.200"/>'),
+  music: s('<path d="M10.500 20.500V7.500L22 5v13" stroke="#8566C9"/><ellipse cx="7.800" cy="20.800" rx="3.400" ry="2.900" fill="#C9B6F2" stroke="#8566C9" stroke-width="2.400"/><ellipse cx="19.300" cy="18.300" rx="3.400" ry="2.900" fill="#C9B6F2" stroke="#8566C9" stroke-width="2.400"/>'),
   noStar: s('<path d="m14 3.500 3.200 6.700 7.300 1-5.300 5.100 1.300 7.300L14 20.100l-6.500 3.500 1.300-7.300-5.300-5.100 7.300-1z" fill="#E4E9F2" stroke="#C3CDDD" stroke-width="2.400"/>'),
 } as const;
 export const stars = (n: number, cls = ''): string => `<span class="bt-stars ${cls}" role="img" aria-label="${n === 1 ? '1 αστέρι' : `${n} αστέρια`} από 3">${[1, 2, 3].map((i) => (i <= n ? I.star : I.noStar)).join('')}</span>`;

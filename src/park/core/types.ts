@@ -88,10 +88,14 @@ export type ParkCommand =
   /** picked up by hand and put down */
   | { type: 'dropStaff'; id: number; x: number; z: number }
   | { type: 'repair'; id: number }
-  | { type: 'setCalm'; on: boolean };
+  | { type: 'setCalm'; on: boolean }
+  /** buys land: the park grows by one strip on that side (see grown() in paths.ts). For good: undo does not bring the money back */
+  | { type: 'expand'; side: GrowSide };
+/** beside, or in front: there the gate moves along and the street becomes part of the park */
+export type GrowSide = 'e' | 's';
 
 /** noPath = its entrance touches no path that leads to the gate (allowed when building: it only stays closed; see reachable()) */
-export type ParkProblem = 'outside' | 'overlapsAttraction' | 'overlapsPath' | 'overlapsScenery' | 'overlapsPerson' | 'gateBlocked' | 'badTrack' | 'notFound' | 'noMoney' | 'notNow';
+export type ParkProblem = 'outside' | 'overlapsAttraction' | 'overlapsPath' | 'overlapsScenery' | 'overlapsPerson' | 'gateBlocked' | 'badTrack' | 'notFound' | 'noMoney' | 'notNow' | 'full';
 export type ParkCheck = { ok: true } | { ok: false; problem: ParkProblem; /** offending cells */ cells?: [number, number][] };
 export type ParkEvent =
   | { type: 'arrived' | 'leftHappy' | 'leftSad' | 'hired' | 'dizzy'; personId: number }

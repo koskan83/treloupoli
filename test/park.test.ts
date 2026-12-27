@@ -79,7 +79,7 @@ test('shut in the middle of a run: the riders finish, nobody else comes', () => 
   until(p, 600, () => a.seats.every((s) => s === null)); const n = a.served; run(p, 400); assert.equal(a.served, n);
 });
 test('prices: too dear for some, for everybody, and the limits', () => {
-  const p = small(6), a = p.state.attractions[0]; p.fill(40); must(p, { type: 'setPrice', id: a.id, price: 60 }); assert.equal(a.price, 50);
+  const p = small(6), a = p.state.attractions[0]; p.fill(40); must(p, { type: 'setPrice', id: a.id, price: 120 }); assert.equal(a.price, 100);
   let said = 0; run(p, 600, () => { said += p.state.people.filter((q) => q.thought === 'expensive').length; }); assert.equal(a.served, 0); assert.ok(said > 0);
   must(p, { type: 'setPrice', id: a.id, price: 0 }); run(p, 900); assert.ok(a.served > 5); assert.equal(a.earned, 0);
   const t = build(p, 'toilets', 20, 40, 2); refuse(p, { type: 'setPrice', id: t.id, price: 1 }, 'notNow'); refuse(p, { type: 'setPrice', id: a.id, price: NaN }, 'notNow');
@@ -133,7 +133,7 @@ test('same seed, same story; saved in the middle of a ride, the story goes on', 
 });
 test('broken saves are refused with a message', () => {
   const p = busy(3); for (let t = 0; t < 900; t++) p.tick(); const text = p.save(), change = (f: (d: any) => void) => { const d = JSON.parse(text); f(d); return JSON.stringify(d); };
-  for (const bad of ['', 'x', '{}', 'null', '[]', '{"format":"themehospital","version":2}', change((d) => { d.version = 2; }), change((d) => { d.state.version = 9; }), change((d) => { d.state.paths.pop(); }), change((d) => { d.state.attractions[0].x += 2; d.state.attractions[0].z += 30; }), change((d) => { d.state.attractions[0].queue.push(12345); }), change((d) => { d.engine.brains.pop(); }), change((d) => { d.state.people[0].x = null; }), change((d) => { delete d.state.people; }), change((d) => { delete d.engine; }), change((d) => { d.state.rating = 400; }), change((d) => { d.state.map.w = 10; }), change((d) => { d.engine.brains[3].st = 'fly'; }), change((d) => { d.state.scenery[0].type = 'moon'; }), change((d) => { d.state.stats = null; })]) assert.throws(() => loadPark(bad), /Το αποθηκευμένο πάρκο/, bad.slice(0, 60));
+  for (const bad of ['', 'x', '{}', 'null', '[]', '{"format":"themehospital","version":2}', change((d) => { d.version = 3; }), change((d) => { d.state.version = 9; }), change((d) => { d.state.paths.pop(); }), change((d) => { d.state.attractions[0].x += 2; d.state.attractions[0].z += 30; }), change((d) => { d.state.attractions[0].queue.push(12345); }), change((d) => { d.engine.brains.pop(); }), change((d) => { d.state.people[0].x = null; }), change((d) => { delete d.state.people; }), change((d) => { delete d.engine; }), change((d) => { d.state.rating = 400; }), change((d) => { d.state.map.w = 10; }), change((d) => { d.engine.brains[3].st = 'fly'; }), change((d) => { d.state.scenery[0].type = 'moon'; }), change((d) => { d.state.stats = null; })]) assert.throws(() => loadPark(bad), /Το αποθηκευμένο πάρκο/, bad.slice(0, 60));
 });
 test('every field of a save may be damaged: it loads and runs, or is refused politely', () => {
   const p = busy(5); for (let t = 0; t < 700; t++) p.tick(); const text = p.save(); let refused = 0, fine = 0;
@@ -145,6 +145,13 @@ test('every field of a save may be damaged: it loads and runs, or is refused pol
     fine++; for (let t = 0; t < 3; t++) q.tick();
   }
   console.log(`${paths.length} fields: ${refused} refused, ${fine} harmless`);
+});
+test('a park saved with the old, lower prices: tickets, takings and purses are doubled once', () => {
+  const p = small(7); p.fill(20); run(p, 900); const d = JSON.parse(p.save()), n = JSON.parse(p.save()); d.version = 1; const o = Park.load(JSON.stringify(d));
+  assert.equal(o.state.money, p.state.money); assert.ok(p.state.attractions[0].earned > 0);
+  o.state.attractions.forEach((a, i) => { assert.equal(a.price, n.state.attractions[i].price * 2); assert.equal(a.earned, n.state.attractions[i].earned * 2); });
+  o.state.people.forEach((q, i) => { if (q.visitor) { assert.equal(q.visitor.money, n.state.people[i].visitor.money * 2); assert.equal(q.visitor.spent, n.state.people[i].visitor.spent * 2); } });
+  const t = o.save(); assert.equal(Park.load(t).save(), t);
 });
 test('the level: a sensible player wins in about 11 minutes, a careless one is not lost', () => {
   for (const seed of [21, 22]) {

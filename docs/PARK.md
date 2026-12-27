@@ -28,6 +28,12 @@
 | Επισκέπτες | `art/blender/visitors.py`, `characters.py`, `crowd.py` · `public/models/characters`, `public/models/crowd` · `src/render/crowd.ts`, `src/render/bubbles.ts` · `dev/crowd.*` |
 | Οθόνη πάρκου | `park.html`, `src/park/main.ts`, `src/park/ui/` · `vite.config.ts` · στο `src/build/screens.ts` και `index.ts` μόνο η κάρτα «Λούνα παρκ» |
 
+## Αγορά χώρου
+
+- `{ type: 'expand', side: 'e' | 's' }`, λωρίδες 8 κελιών, όρια και τιμή στο `GROW` του `src/park/core/catalog.ts`. Δεν αναιρείται.
+- Μεγαλώνει μόνο μακριά από την αρχή των αξόνων, άρα τίποτα δεν μετακινείται. Προς τα μπροστά η πύλη πάει μαζί και ο δρόμος της γίνεται μονοπάτι του πάρκου.
+- `pathsOn` ξαναγράφει τα μονοπάτια στον νέο χάρτη, και σε όσα μπορούν να αναιρεθούν. Η φόρτωση δέχεται μόνο χάρτες που αγοράζονται (`grownFrom`).
+
 ## Τρενάκια (φάση 5, πρώτη εκδοχή)
 
 - `core/coaster.ts`: η διαδρομή είναι ένα κείμενο, ένα γράμμα ανά κομμάτι (`s l r L R u U c d D o O`). Από αυτό βγαίνουν καμπύλη, φυσική, χρόνος, χαρά/ένταση/ζαλάδα και τιμή (`layoutOf`). `closeTrack` βρίσκει τον δρόμο πίσω στον σταθμό· `sim.wayHome(id, track)` λαμβάνει υπόψη και ό,τι στέκεται στο πάρκο.

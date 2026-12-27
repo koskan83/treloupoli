@@ -4,11 +4,14 @@
  */
 import './hub.css';
 import { LOGO as HOSPITAL_LOGO, I } from '../build/icons';
+import { audio } from '../audio/engine';
+import { allQuiet, followSwitches, toggleMute } from '../build/sounds';
 import { starsOf as hospitalStars } from '../build/progress';
 import { LEVELS } from '../core/levels';
 import { PARK_LEVELS } from '../park/core/levels';
 import { LOGO as PARK_LOGO } from '../park/ui/icons';
 import { starsOf as parkStars } from '../park/ui/progress';
+import { NAME_MAX, allPlays, keepName, myPlays, readName } from '../player';
 import { HOSPITAL, PARK, buildShelf, goKey, readLast } from '../saves';
 
 const q = new URLSearchParams(location.search);
@@ -17,6 +20,7 @@ const GAMES: Game[] = [
   { id: 'hospital', key: HOSPITAL, page: 'hospital.html', name: 'Νοσοκομείο', about: 'Χτίσε δωμάτια και γιάτρεψε τις πιο αστείες αρρώστιες', logo: HOSPITAL_LOGO, pic: 'menu/hospital.jpg', levels: LEVELS, stars: hospitalStars },
   { id: 'park', key: PARK, page: 'park.html', name: 'Λούνα Παρκ', about: 'Στήσε τρενάκια, παιχνίδια και μαγαζιά για όλους', logo: PARK_LOGO, pic: 'menu/park.jpg', levels: PARK_LEVELS, stars: parkStars },
 ];
+const FACE = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="12" fill="#FFD25E"/><circle cx="11" cy="13" r="2.500" fill="#34507A"/><circle cx="21" cy="13" r="2.500" fill="#34507A"/><path d="M9 19c2 6 12 6 14 0z" fill="#FF7F6B"/></svg>';
 const esc = (v: string): string => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const has = (key: string): boolean => { try { return localStorage.getItem(key) !== null; } catch { return false; } };
 
@@ -37,15 +41,41 @@ function card(g: Game): string {
 }
 function show(): void {
   document.getElementById('hub')!.innerHTML = `<div class="sky" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 1600 420" preserveAspectRatio="none"><path d="M0 170C260 40 520 60 800 150s560 60 800-50v320H0z" fill="#CDEBD9"/><path d="M0 250c300-110 560-40 820 10s520-10 780-90v250H0z" fill="#A9DDB4"/><path d="M0 330c240-60 520-60 800-20s560 20 800-40v150H0z" fill="#7CC96B"/></svg></div>
-  <header><h1>Τρελούπολη</h1><p>Τι θα παίξουμε;</p></header><div class="games">${GAMES.map(card).join('')}</div>`;
+  <button type="button" id="mute"></button><header><h1>Τρελούπολη</h1><p>Τι θα παίξουμε;</p><div class="who"><button type="button" id="name"></button><span id="plays"></span></div></header><div class="games">${GAMES.map(card).join('')}</div>`;
+  showMute(); showWho();
 }
+const times = (n: number): string => (n === 1 ? '1 φορά' : `${n.toLocaleString('el-GR')} φορές`);
+let everybody: number | null = null;
+/** the name (a press changes it) and how often the game was played: by everybody, and on this device */
+function showWho(): void {
+  const name = readName(), b = document.getElementById('name')!, mine = myPlays();
+  b.innerHTML = `${FACE}<b>${name ? esc(name) : 'Γράψε όνομα'}</b>`; b.setAttribute('aria-label', name ? `Παίζει: ${name}. Άλλαξε όνομα` : 'Γράψε το όνομά σου');
+  document.getElementById('plays')!.textContent = [everybody ? `Παίχτηκε ${times(everybody)}` : '', mine ? `Εσύ έπαιξες ${times(mine)}` : ''].filter(Boolean).join(' · ');
+}
+const countPlays = (): void => { void allPlays().then((n) => { if (n !== null) { everybody = n; showWho(); } }); };
+function askName(): void {
+  const d = document.createElement('dialog'); d.id = 'ask'; d.setAttribute('aria-labelledby', 'asks');
+  d.innerHTML = `<form method="dialog">${FACE}<h2 id="asks">Πώς σε λένε;</h2><input name="who" maxlength="${NAME_MAX}" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Το όνομά σου" aria-labelledby="asks" autofocus><button class="go" value="ok">Πάμε!</button><button class="skip" value="skip" formnovalidate>Χωρίς όνομα</button></form>`;
+  const field = d.querySelector('input')!; field.value = readName() ?? '';
+  d.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('button')) audio().play('tap'); });
+  d.addEventListener('close', () => { // Escape leaves the name as it was
+    keepName(d.returnValue === 'ok' ? field.value : d.returnValue === 'skip' ? '' : readName() ?? ''); d.remove(); showWho(); document.getElementById('name')!.focus({ preventScroll: true });
+  });
+  document.body.append(d); d.showModal(); field.select();
+}
+/** says what a press does, like the one in the games */
+function showMute(): void { const b = document.getElementById('mute')!, off = allQuiet(), say = off ? 'Άνοιξε τον ήχο' : 'Κλείσε τον ήχο'; b.innerHTML = off ? I.mute : I.sound; b.title = say; b.setAttribute('aria-label', say); }
 
 if (['new', 'fresh', 'crowd', 'evening'].some((k) => q.has(k))) location.replace(`hospital.html${location.search}`);
 else {
-  show();
+  show(); countPlays(); if (readName() === null) askName();
+  audio().song('menu'); // heard from the first touch on: before that browsers keep every page silent
   document.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('#mute')) { toggleMute(); showMute(); audio().play('switch'); return; }
+    if ((e.target as HTMLElement).closest('#name')) { audio().play('open'); askName(); return; }
+    if ((e.target as HTMLElement).closest('a')) audio().play('tap', { volume: 0.7 });
     const a = (e.target as HTMLElement).closest<HTMLElement>('a[data-go]'); if (!a?.dataset.go) return;
     try { sessionStorage.setItem(goKey(a.dataset.key!), a.dataset.go); } catch { /* blocked: the game opens in its own menu */ }
   });
-  addEventListener('pageshow', (e) => { if (e.persisted) show(); }); // back from a game: its stars and its save are new
+  followSwitches(() => { show(); countPlays(); }); // back from a game: its stars and its save are new
 }

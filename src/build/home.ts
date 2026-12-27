@@ -1,9 +1,11 @@
 /** The menu pages of both games: go on, levels by chapter, saved games, new game. Words and HTML only; the clicks live in the index.ts of each game. */
 import { AUTO, PLACES, whenText, type SaveDesk, type Slot } from '../saves';
+import { audio } from '../audio/engine';
 import { I } from './icons';
+import { allQuiet } from './sounds';
 
-export type Page = 'home' | 'new' | 'levels' | 'saves';
-export const pageIn = (hash: string): Page | undefined => (['levels', 'saves', 'new'] as const).find((p) => `#${p}` === hash);
+export type Page = 'home' | 'new' | 'levels' | 'played' | 'saves';
+export const pageIn = (hash: string): Page | undefined => (['levels', 'played', 'saves', 'new'] as const).find((p) => `#${p}` === hash);
 export type Button = (act: string, inner: string, o?: { cls?: string; on?: boolean; off?: boolean; label?: string; x?: string }) => string;
 export interface Row { act: string; art: string; tint: 'a' | 'b' | 'c' | 'd'; name: string; about: string }
 const esc = (v: string): string => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -12,11 +14,16 @@ export const choice = (btn: Button, r: Row, cls = ''): string =>
   btn(r.act, `<span class="bt-art ${r.tint}">${r.art}</span><span class="bt-words"><b>${r.name}</b><span>${r.about}</span></span>`, { cls: `bt-choice ${cls}`, label: `${r.name}. ${r.about}` });
 const dialog = (cls: string, name: string, inner: string): string => `<div class="bt-panel bt-menu ${cls}" role="dialog" aria-modal="true" aria-label="${name}">${inner}</div>`;
 
+/** Sounds and music, side by side in one row: the same two switches in both games. */
+const soundRow = (btn: Button): string => `<div class="bt-sounds" role="group" aria-label="Ήχος">${([['sound', I.sound, 'Ήχοι'], ['music', I.music, 'Μουσική']] as const).map(([k, icon, name]) => btn(k, `${icon}<span><b>${name}</b></span><i class="bt-switch"></i>`, { cls: 'bt-calm', label: name, x: ` role="switch" aria-checked="${audio()[k]}"` })).join('')}</div>`;
+/** the round button that turns everything off and on again; it says what a press does, like the evening button */
+export const muteButton = (btn: (act: string, inner: string, o: { tip: string; key: string; cls: string }) => string): string => { const off = allQuiet(); return btn('mute', off ? I.mute : I.sound, { tip: off ? 'Άνοιξε τον ήχο' : 'Κλείσε τον ήχο', key: 'M', cls: 'bt-round' }); };
+
 /** `resume` = what is waiting to be played on, null when there is nothing */
 export const homePage = (btn: Button, o: { logo: string; title: string; resume: string | null; rows: Row[]; calm: string }): string => dialog('bt-home', 'Μενού', `
   <div class="bt-brand">${o.logo}<div><h2>${o.title}</h2><p>${o.resume === null ? 'Τι θα παίξουμε;' : 'Μικρό διάλειμμα'}</p></div></div>
   ${o.resume === null ? '' : btn('resume', `${I.s1}<span><b>Συνέχεια</b><small>${o.resume}</small></span>`, { cls: 'bt-wide bt-go bt-goon', label: `Συνέχεια: ${o.resume}` })}
-  <div class="bt-rows">${o.rows.map((r, i) => choice(btn, r, o.resume === null && i === 0 ? 'bt-first1' : '')).join('')}</div>${o.calm}
+  <div class="bt-rows">${o.rows.map((r, i) => choice(btn, r, o.resume === null && i === 0 ? 'bt-first1' : '')).join('')}</div><div class="bt-switches">${o.calm}${soundRow(btn)}</div>
   ${btn('games', `${I.games}<span>Κεντρικό μενού</span>`, { cls: 'bt-wide bt-games', label: 'Κεντρικό μενού: διάλεξε άλλο παιχνίδι' })}`);
 
 export interface Part { name: string; about: string; /** stars got and to get */ got: number; all: number; open: boolean }
@@ -26,6 +33,13 @@ export const chapterPath = (btn: Button, parts: Part[], at: number, nodes: strin
   <section class="bt-group"><p class="bt-about">${parts[at].about}</p><ol class="bt-path" style="--n:${nodes.length}">${nodes.join('')}</ol></section>`;
 /** A page behind the first one, with the way back. */
 export const innerPage = (btn: Button, name: string, body: string, cls = '', extra = ''): string => dialog(cls, name, `<div class="bt-brand">${btn('page:home', I.back, { cls: 'bt-sq bt-back', label: 'Πίσω στο μενού' })}<div><h2>${name}</h2></div>${extra}</div>${body}`);
+
+export interface Played { id: number; no: number; name: string; /** picture */ pic: string; stars: string; got: number }
+/** Row of the first page, once a level has been won. */
+export const playedRow = (n: number, art: string): Row[] => (n ? [{ act: 'page:played', art, tint: 'd', name: 'Πίστες που έπαιξα', about: n === 1 ? 'Μία πίστα. Παίξε την ξανά!' : `${n} πίστες. Παίξε όποια θέλεις ξανά!` }] : []);
+/** Every level won so far with its stars; one press plays it again. */
+export const playedPage = (btn: Button, list: Played[]): string => innerPage(btn, 'Πίστες που έπαιξα', `<p class="bt-note">Διάλεξε μία για να την παίξεις ξανά από την αρχή. Τα αστέρια που έχεις δεν χάνονται.</p>
+  <ul class="bt-played">${list.map((l) => `<li>${btn(`new:level${l.id}`, `<span class="bt-stop">${l.pic}<em>${l.no}</em></span><b>${l.name}</b>${l.stars}<small>${I.s1}Παίξε ξανά</small>`, { cls: 'bt-level', label: `Παίξε ξανά την πίστα ${l.no}: ${l.name}. Έχεις ${l.got} από 3 αστέρια` })}</li>`).join('')}</ul>`);
 
 /** All saved games. The green button saves the running one; a card opens its game. */
 export function savesPage(btn: Button, desk: SaveDesk, state: 'busy' | 'saved' | 'full' | ''): string {

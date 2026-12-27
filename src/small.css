@@ -1,0 +1,79 @@
+/* Phones and other small windows, for both games. Only corrects build.css, panels.css and park.css.
+   Everything sits inside html:root, so that it wins in whatever order the bundler loads the files. */
+html:root {
+/* pinching a panel must not zoom the page; the map has its own pinch */
+.bt-panel, .bt-card-back, .bt-head, .bt-top { touch-action:pan-x pan-y; }
+
+/* 100vh also counts what the browser's address bar covers: panels ended below the visible screen */
+@media (max-width:900px) {
+  .bt .bt-info { max-height:calc(100dvh - 274px - var(--hap, 0px)); }
+  .bt .bt-roomtray, .bt .bt-stafftray, .bt .bt-cards.bt-list { max-height:calc(100dvh - 284px - var(--hap, 0px)); }
+}
+.bt .bt-bigpanel { max-height:calc(100dvh - 32px); }
+
+/* ---- a phone held upright */
+@media (max-width:620px) {
+  .pk .bt-info { max-height:52dvh; }
+  /* six big buttons share the row, whatever its width */
+  .pk .bt-bar, .pk .bt-tools { width:100%; } .pk .bt-tools { padding:9px 7px; } .pk .pk-bigs { flex:1 1 100%; min-width:0; }
+  .pk .bt-tools .pk-bigs .bt-big { flex:1 1 0; min-width:0; width:auto; } .pk .bt-tools .pk-bigs .bt-big span { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+}
+
+/* ---- a phone on its side: height is what is missing, so everything lies along the edges and the middle stays free */
+@media (max-height:500px) and (min-width:561px) {
+  .bt { --gap:max(10px, env(safe-area-inset-left)); --right:max(10px, env(safe-area-inset-right)); --under:calc(max(8px, env(safe-area-inset-top)) + 54px); }
+  .bt-title { display:none; }
+  .bt-head { right:auto; top:max(8px, env(safe-area-inset-top)); }
+  .bt-stats { width:auto; height:46px; gap:0; padding:0 8px; } .bt-stat { padding:4px 6px; gap:4px; } .bt-stat b { font-size:16px; } .bt .bt-stat svg { width:22px; height:22px; } .bt .bt-purse { min-height:44px; margin:0 2px 0 -6px; padding:0 10px 0 8px; }
+  .bt-top { left:auto; right:var(--right); top:max(8px, env(safe-area-inset-top)); max-width:calc(100% - var(--gap) - var(--right) - 330px); flex-wrap:wrap; justify-content:flex-end; gap:8px 6px; }
+  .bt-speed { height:46px; padding:1px; gap:0; border-radius:20px; } .bt .bt-speed button { min-width:44px; height:44px; min-height:44px; }
+  .bt .bt-round { width:44px; min-width:44px; height:46px; min-height:46px; border-radius:18px; } .bt .bt-night { display:none; }
+
+  .bt-left { top:var(--under); right:auto; width:248px; max-height:calc(100dvh - var(--under) - 78px); overflow-y:auto; scrollbar-width:none; gap:8px; pointer-events:auto; border-radius:28px; }
+  .bt-left .bt-panel { box-shadow:0 4px 0 #dfe3ee; } /* the soft shadow would be cut off by the scrolling column */
+  .bt-left:not(:has(.bt-slot > *)) { display:none; }
+  .bt.busy .bt-left { display:none; }
+  .bt-hapslot { top:var(--under); left:var(--gap); translate:none; width:max-content; max-width:min(400px, calc(100% - 230px)); }
+  .bt.hap .bt-left { top:calc(var(--under) + var(--hap)); max-height:calc(100dvh - var(--under) - var(--hap) - 78px); }
+
+  /* a card takes the whole right edge, over the buttons there; its cross brings them back */
+  .bt .bt-side, .bt.pk .bt-side, .bt.hap .bt-side { left:auto; right:var(--right); top:max(8px, env(safe-area-inset-top)); bottom:auto; width:272px; z-index:2; }
+  .bt .bt-info, .pk .bt-info, .bt.hap .bt-info { max-height:calc(100dvh - 20px); padding:10px 14px 14px; gap:8px; }
+  .bt .bt-info .bt-face { width:72px; height:72px; margin:0 auto; } .bt .bt-info .bt-face .bt-photo { width:100%; height:100%; } .bt .pk-who .bt-face { margin:0; }
+  .bt.picked .bt-top { visibility:hidden; }
+  .bt.picked .bt-dock { padding-right:calc(var(--right) + 282px); }
+  .bt.picked .bt-tools .bt-big { width:46px; min-width:44px; } .bt.picked .bt-tools .bt-big span { display:none; }
+
+  .bt-dock { bottom:max(8px, env(safe-area-inset-bottom)); gap:8px; padding:0 var(--right) 0 var(--gap); }
+  .bt .bt-tools, .pk .bt-tools { flex-wrap:nowrap; width:auto; padding:5px 7px 8px; gap:5px; border-radius:24px; } .bt-tools hr { display:none; } .pk-bigs, .pk-small { gap:5px; }
+  .bt .bt-tools .bt-big, .pk .bt-tools .bt-big { width:68px; height:50px; min-height:48px; gap:0; font-size:11px; letter-spacing:-.02em; border-radius:16px; } .bt .bt-tools .bt-big svg { width:26px; height:26px; } .bt .bt-tools .bt-big span { display:block; }
+  .bt .bt-tools .bt-sq { width:46px; min-width:44px; height:50px; }
+  .bt-wizard, .bt-holding { flex-wrap:nowrap; padding:7px 10px 9px; gap:8px; } .bt-say b { font-size:15px; } .bt-say p { font-size:13px; line-height:1.2; }
+
+  /* trays: one low strip that slides sideways, or a list that scrolls, never taller than what is left above the bar */
+  .bt .bt-roomtray, .bt .bt-stafftray, .bt .bt-cards.bt-list, .bt .pk-tray { max-height:calc(100dvh - var(--under) - 80px); overflow:auto; }
+  .bt.busy .bt-tray > .bt-panel { border-radius:22px; }
+  .bt .bt-roomtray { flex-direction:row; gap:14px; padding:9px 12px; } .bt-roomtray section > div, .bt-roomtray .few > div { display:flex; gap:8px; } .bt .bt-roomtray .bt-roomcard { flex:none; width:122px; }
+  .bt-roomtray .bt-roomcard .bt-photo { height:62px; }
+  .bt-stafftray { padding:9px; }
+  .bt .pk-tray { padding:9px; } .bt .pk-tray .bt-roomcard { width:128px; } .pk-tray .bt-roomcard .bt-photo { width:112px; height:66px; } .bt .pk-tray .bt-roomcard small { min-height:0; }
+  .bt .bt-card { height:104px; width:98px; } .bt-pic { width:50px; height:50px; } .bt-furnish { padding:7px 10px 4px; gap:10px; } .bt .bt-auto { width:92px; margin:2px 0 8px; } .bt .bt-auto svg { width:34px; height:34px; } .bt-scroll h2 { margin-bottom:3px; }
+
+  /* the rails of a coaster: words beside the numbers, all pieces in one row */
+  .pk-build { padding:7px 10px 9px; gap:6px; } .pk-bhead { min-height:0; flex-wrap:nowrap; } .pk-bhead .bt-say b { display:none; } .pk-bhead .bt-say p { font-size:13px; min-height:0; }
+  .pk-pieces { grid-template-columns:repeat(11, minmax(0, 1fr)); gap:4px; } .bt .pk-piece { height:46px; min-width:0; min-height:44px; } .bt .pk-piece svg { width:26px; height:26px; } .pk-piece span { display:none; }
+  .bt .pk-brow .bt-wide, .bt .pk-brow .bt-sq { height:44px; min-height:44px; }
+
+  .bt-card-back { padding:8px var(--right) 8px var(--gap); } .bt-end { padding:14px 18px; gap:8px; } .bt-end .bt-badge { width:64px; height:64px; } .bt .bt-end .bt-badge svg { width:48px; height:48px; }
+  .bt .bt-bigpanel { max-height:calc(100dvh - 16px); padding:10px 14px 12px; gap:8px; } .bt .bt-bighead > svg { width:36px; height:36px; }
+}
+/* no room for the tools beside a card: they come back with its cross */
+@media (max-height:500px) and (min-width:561px) and (max-width:780px) { .bt.picked .bt-tools { display:none; } }
+
+/* ---- the narrowest phones: the numbers must not touch, and words that do not fit leave the picture alone */
+@media (max-width:359px) {
+  .bt-stats { padding:0 5px; } .bt-stat { gap:3px; } .bt .bt-stat b { font-size:15px; letter-spacing:-.02em; } .bt .bt-stat svg { width:20px; height:20px; } .bt .bt-purse { padding:0 7px 0 6px; margin:0; }
+  .pk .bt-tools .pk-bigs .bt-big span { display:none; }
+  .bt:not(.pk) .bt-bar:has(.bt-tools), .bt:not(.pk) .bt-tools { width:100%; } .bt:not(.pk) .bt-tools > :is(.bt-big, .bt-sq) { flex:1 1 0; width:auto; min-width:0; }
+}
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Park, createPark, must, put, rect } from './parkhelp.ts';
-import { demoPark } from '../src/park/core/index.ts';
+import { Park, createPark, must, put, rect } from '../parkhelp.ts';
+import { demoPark } from '../../src/park/core/index.ts';
 
 test('500 visitors: clearly under 2 ms per tick', () => {
   const s = createPark({ seed: 4 }); demoPark(s);

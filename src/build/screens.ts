@@ -4,7 +4,7 @@ import { ILLNESSES, ROOMS } from '../core/catalog';
 import { CHAPTERS, LEVELS, goalOf, levelNo, levelOf, progress, type Goal } from '../core/levels';
 import { TICKS_PER_SECOND, type GameState, type StaffRole } from '../core/types';
 import { newIn } from './facts';
-import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, savesPage, type Page } from './home';
+import { chapterPath, choice, homePage, innerPage, paceGoal, paceLine, playedPage, playedRow, savesPage, type Page } from './home';
 import { I, LOGO, stars } from './icons';
 import type { ThumbKey } from './models';
 import { levelOpen, starsOf } from './progress';
@@ -38,10 +38,13 @@ export const gameName = (s: GameState): string => { const l = levelOf(s); return
 export function menuCard(h: Html, o: { page: Page; resume: GameState | null; pick: number; calm: boolean; desk?: SaveDesk; saving: '' | 'busy' | 'saved' | 'full' }): string {
   const { btn, pic } = h;
   if (o.page === 'saves' && o.desk) return savesPage(btn, o.desk, o.saving);
+  const face = (l: (typeof LEVELS)[number]): string => pic(FACE[l.id] ?? (`look:${newIn(l).illnesses[0] ?? l.illnesses[0]}` as ThumbKey), 'bt-photo'), won = LEVELS.filter((l) => starsOf(l.id));
+  if (o.page === 'played') return playedPage(btn, won.map((l) => ({ id: l.id, no: levelNo(l.id), name: l.name, pic: face(l), stars: stars(starsOf(l.id)), got: starsOf(l.id) })));
   if (o.page === 'home') {
     const got = LEVELS.reduce((n, v) => n + starsOf(v.id), 0);
     return homePage(btn, { logo: LOGO, title: 'Νοσοκομείο Τρελούπολης', resume: o.resume && gameName(o.resume), calm: calmSwitch(h, o.calm), rows: [
       { act: 'page:levels', art: pic('look:patient_balloon'), tint: 'a', name: 'Πίστες', about: `${got} από ${LEVELS.length * 3} αστέρια` },
+      ...playedRow(won.length, I.star),
       { act: 'page:new', art: pic('item:reception_desk'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
       ...(o.desk ? [{ act: 'page:saves', art: I.save, tint: 'c' as const, name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το παιχνίδι σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό παιχνίδι' }] : []),
     ] });
@@ -52,8 +55,8 @@ export function menuCard(h: Html, o: { page: Page; resume: GameState | null; pic
     { act: 'new:demo', art: pic('room:gp'), tint: 'c' as const, name: 'Έτοιμο νοσοκομείο', about: 'Χτισμένο και γεμάτο κόσμο' },
   ].map((r) => choice(btn, r)).join('')}</div>${calmSwitch(h, o.calm)}`, 'bt-home');
   const node = (l: (typeof LEVELS)[number]): string => {
-    const open = levelOpen(l.id), n = starsOf(l.id), look = FACE[l.id] ?? (`look:${newIn(l).illnesses[0] ?? l.illnesses[0]}` as ThumbKey);
-    return `<li class="${n ? 'won' : ''}">${btn(`pick:${l.id}`, `<span class="bt-stop">${pic(look, 'bt-photo')}${open ? '' : `<i>${I.lock}</i>`}<em>${levelNo(l.id)}</em></span><b>${l.name}</b>${stars(n)}`, { cls: 'bt-level', on: l.id === o.pick, off: !open, label: `Πίστα ${levelNo(l.id)}: ${l.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${levelNo(l.id) - 1}`}` })}</li>`;
+    const open = levelOpen(l.id), n = starsOf(l.id);
+    return `<li class="${n ? 'won' : ''}">${btn(`pick:${l.id}`, `<span class="bt-stop">${face(l)}${open ? '' : `<i>${I.lock}</i>`}<em>${levelNo(l.id)}</em></span><b>${l.name}</b>${stars(n)}`, { cls: 'bt-level', on: l.id === o.pick, off: !open, label: `Πίστα ${levelNo(l.id)}: ${l.name}. ${open ? (n ? `Έχεις ${n} αστέρια` : 'Δεν την κέρδισες ακόμα') : `Κλειστή. Κέρδισε πρώτα την πίστα ${levelNo(l.id) - 1}`}` })}</li>`;
   };
   const l = LEVELS.find((v) => v.id === o.pick) ?? LEVELS[0], fresh = newIn(l), rooms = [...fresh.rooms, ...fresh.research];
   const at = chapterOf(l.id), parts = CHAPTERS.map((c) => ({ name: c.name, about: c.about, got: c.levels.reduce((k, v) => k + starsOf(v.id), 0), all: c.levels.length * 3, open: levelOpen(c.levels[0].id) }));

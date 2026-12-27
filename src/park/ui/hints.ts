@@ -2,10 +2,12 @@
 import { ATTRACTIONS, SCENERY, STAFF, complete, isRide, statsOf } from '../core/catalog';
 import { allowed, parkLevelOf } from '../core/levels';
 import type { Attraction, AttractionType, ParkApi, ParkPerson, ParkState, StaffRole } from '../core/types';
+import { advice, longLine, type Advice } from './advice';
 import { I } from './icons';
 import { placeName } from './texts';
 
-export interface Hint { key: string; icon: string; text: string; act: string }
+export interface Hint { key: string; icon: string; text: string; act: string; /** euros still to be collected for it */ save?: number }
+const iconOf = (a: Advice): string => (a.key.startsWith('more:') ? I.queue : a.key === 'land' ? I.land : a.key === 'pretty' ? I.scenery : isRide(a.act.slice(5) as AttractionType) ? I.rides : I.shops);
 export const working = (p: ParkPerson): boolean => p.kind === 'staff' && p.activity !== 'leaving';
 export const hasStaff = (s: ParkState, r: StaffRole): number => s.people.reduce((n, p) => n + (p.role === r && working(p) ? 1 : 0), 0);
 export const visitors = (s: ParkState): ParkPerson[] => s.people.filter((p) => p.kind === 'visitor');
@@ -17,7 +19,8 @@ export const worth = (s: ParkState, a: Attraction): Worth => {
   return a.price < usual * 0.75 ? 'cheap' : a.price - 0.5 <= usual * (0.85 + s.rating / 250) * 1.3 ? 'fair' : 'dear';
 };
 
-export function hints(sim: ParkApi): Hint[] {
+/** `last` = key of the hint on the screen */
+export function hints(sim: ParkApi, last = ''): Hint[] {
   const s = sim.state, out: Hint[] = [], all = visitors(s).filter((p) => p.activity !== 'leaving'), n = Math.max(1, all.length);
   const add = (key: string, icon: string, text: string, act: string): void => { out.push({ key, icon, text, act }); };
   const count = (...t: AttractionType[]): number => s.attractions.filter((a) => t.includes(a.type) && a.open && !a.broken && sim.reachable(a.id)).length;
@@ -40,12 +43,11 @@ export function hints(sim: ParkApi): Hint[] {
   const dear = s.attractions.find((a) => a.open && ATTRACTIONS[a.type].ticket > 0 && worth(s, a) === 'dear');
   if (dear) add('dear', I.coin, `Λένε πως είναι ακριβό: ${placeName(s, dear)}`, `see:${dear.id}`);
   if (!s.scenery.some((i) => i.type === 'park_bench') && want((p) => p.visitor!.tired > 0.6)) add('bench', I.tired, 'Κουράστηκαν. Βάλε μερικά παγκάκια!', 'take:park_bench');
-  const line = s.attractions.find((a) => a.queue.length > ATTRACTIONS[a.type].seats * 1.6 + 3);
-  if (line) { if (isRide(line.type) && !hasStaff(s, 'entertainer')) add('fun', I.fun, 'Μεγάλες ουρές! Ένας διασκεδαστής θα τις κάνει πιο χαρούμενες', 'tray:staff'); else add('more', I.queue, `Μεγάλη ουρά: ${placeName(s, line)}. Χτίσε άλλο ένα!`, isRide(line.type) ? 'tray:rides' : 'tray:shops'); }
-  const rides = Object.keys(ATTRACTIONS).filter((t) => isRide(t as AttractionType) && allowed(s, t as AttractionType)) as AttractionType[], fresh = rides.filter((t) => !s.attractions.some((a) => a.type === t)).sort((a, b) => ATTRACTIONS[a].price - ATTRACTIONS[b].price)[0];
-  const beauty = s.scenery.reduce((v, i) => v + SCENERY[i.type].beauty, 0);
-  if (s.attractions.length && beauty < s.attractions.length * 0.8) add('pretty', I.scenery, 'Λίγα λουλούδια και δέντρα θα το ομορφύνουν', 'tray:scenery');
-  if (fresh && s.attractions.length && (s.money === null || s.money >= ATTRACTIONS[fresh].price + 500)) add('variety', I.rides, `Κάτι καινούριο θα τους αρέσει: ${ATTRACTIONS[fresh].name}!`, `take:${fresh}`);
+  // then what to build; what somebody asks for already is not said twice
+  const said: Record<string, string> = { toilets: 'take:toilets', thirst: 'take:lemonade', hunger: 'take:popcorn' };
+  for (const a of advice(sim, last)) if (!out.some((v) => said[v.key] === a.act)) out.push({ ...a, icon: iconOf(a) });
+  const line = s.attractions.some((a) => isRide(a.type) && a.queue.length >= longLine(a.type));
+  if (line && !hasStaff(s, 'entertainer')) { const at = out.findIndex((v) => v.key.startsWith('more:')); out.splice(at < 0 || out[at].save ? Math.max(at, 0) : at + 1, 0, { key: 'fun', icon: I.fun, text: 'Μεγάλες ουρές! Ένας διασκεδαστής θα τις κάνει πιο χαρούμενες', act: 'tray:staff' }); }
   if (s.calm) return out.filter((h) => h.key !== 'mechanic');
   return out;
 }

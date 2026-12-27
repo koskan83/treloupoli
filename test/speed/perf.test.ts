@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { R, build, createSim, must } from './helpers.ts';
-import { demoLayout, loadSim } from '../src/core/index.ts';
+import { R, build, createSim, must } from '../helpers.ts';
+import { demoLayout, loadSim } from '../../src/core/index.ts';
 
 test('300 people: about 1 ms per tick', () => {
   const s = createSim({ seed: 21 }); demoLayout(s);

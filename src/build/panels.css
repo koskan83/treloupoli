@@ -140,3 +140,22 @@
 .bt-goals .bt-story { display:block; margin:7px 4px 0; line-height:1.3; } .bt-goals .bt-pace { justify-content:flex-start; align-items:center; gap:1px; margin:6px 4px 0; } .bt .bt-within svg { margin:0; } .bt-within svg:last-of-type { margin-right:4px !important; }
 @media (min-width:621px) and (max-width:900px) { .bt-path li:nth-child(6n+1)::before { display:none; } } @media (max-width:620px) { .bt-path li:nth-child(3n+1)::before { display:none; } }
 @media (max-height:560px) { .bt-group ~ .bt-pick { position:static; box-shadow:none; } }
+
+/* ---- sound and music: two small switches in one row */
+.bt-switches { display:grid; gap:8px; } .bt-sounds { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; } .bt .bt-sounds .bt-calm { min-height:50px; gap:9px; padding:4px 12px; } .bt-sounds .bt-calm b { white-space:nowrap; }
+@media (max-width:620px) { .bt-sounds { grid-template-columns:minmax(max-content, 1fr) minmax(max-content, 1fr); } .bt .bt-sounds .bt-calm { gap:6px; padding:4px 8px; } .bt .bt-sounds svg { width:24px; height:24px; } .bt-sounds .bt-calm b { font-size:14.500px; } .bt-sounds .bt-switch { width:42px; height:28px; } .bt-sounds .bt-switch::after { width:20px; height:20px; } .bt-sounds [aria-checked="true"] .bt-switch::after { translate:14px 0; } }
+@media (max-width:372px) { .bt .bt-sounds svg { display:none; } }
+@media (max-width:620px) { .bt .bt-top .bt-round { min-width:46px; } }
+/* one more round button at the top: the name of the place makes way first, then the gaps */
+@media (max-width:1310px) { .bt:not(.pk) .bt-title { padding:0 8px; } .bt:not(.pk) .bt-title h1 { display:none; } } @media (max-width:1250px) { .bt-title { padding:0 8px; } .bt .bt-title h1 { display:none; } } @media (max-width:1390px) { .bt:has(.bt-top [data-act="lab"]) .bt-title { padding:0 8px; } .bt:has(.bt-top [data-act="lab"]) .bt-title h1 { display:none; } }
+@media (min-width:901px) and (max-width:1040px) { .bt-top { gap:6px; } .bt .bt-round { width:50px; } .bt-head { gap:6px; } }
+@media (min-width:901px) and (max-width:945px) { .bt:has(.bt-top [data-act="lab"]) .bt-night { display:none; } }
+/* the row of switches may not push the first page out of the window */
+@media (max-height:800px) { .bt-menu.bt-home { gap:11px; } .bt-home .bt-rows { gap:10px; } .bt-menu.bt-home .bt-art { height:62px; } .bt .bt-menu.bt-home .bt-art :is(svg, img) { height:54px; width:auto; } }
+
+/* the one thing to do next, and the levels played so far */
+.bt-advice { padding:9px 10px 10px; display:grid; gap:3px; animation:bt-inl .2s ease-out; } .bt-advice > small { padding-left:6px; font-weight:800; }
+.bt .bt-advice button { width:100%; justify-content:flex-start; text-align:left; padding:7px 10px; gap:10px; background:#FFF1C9; box-shadow:none; transform:none; font-size:14.500px; line-height:1.2; font-weight:700; } .bt .bt-advice button:hover { background:#FFE9AE; box-shadow:none; transform:none; } .bt .bt-advice svg { flex:none; } .bt-advice span small { display:block; margin-top:3px; font-weight:800; }
+.bt-played { list-style:none; display:grid; grid-template-columns:repeat(auto-fill, minmax(128px, 1fr)); gap:8px 4px; } .bt-played li { display:grid; } .bt .bt-played .bt-level { align-items:center; } .bt .bt-played small { display:inline-flex; align-items:center; gap:4px; font-weight:800; } .bt .bt-played small svg { width:18px; height:18px; }
+.bt .bt-landcard { width:226px; } .bt .bt-landcard small { white-space:nowrap; }
+@media (max-width:620px) { .bt-played { grid-template-columns:repeat(2, minmax(0, 1fr)); } }

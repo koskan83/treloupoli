@@ -16,6 +16,7 @@ header p { margin-top:8px; font-size:clamp(18px, 2.600vh, 23px); font-weight:700
 .sky i:nth-child(1) { left:6%; top:12%; } .sky i:nth-child(2) { right:9%; top:8%; scale:1.25; animation-duration:80s; } .sky i:nth-child(3) { left:62%; top:24%; scale:.6; opacity:.65; animation-duration:100s; }
 @keyframes drift { from { transform:translateX(-30px); } to { transform:translateX(60px); } }
 header, .games { position:relative; }
+#mute { position:absolute; z-index:1; right:max(18px, env(safe-area-inset-right)); top:max(18px, env(safe-area-inset-top)); display:grid; place-items:center; width:56px; height:56px; padding:0; border:0; border-radius:22px; background:var(--white); color:inherit; cursor:pointer; box-shadow:0 4px 0 #dfe3ee, 0 10px 20px var(--shade); transition:transform .12s, box-shadow .12s; } #mute svg { width:30px; height:30px; } #mute:active { transform:translateY(3px); box-shadow:0 1px 0 #dfe3ee; }
 
 .games { width:min(1120px, 100%); display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:clamp(18px, 2.600vw, 34px); }
 article { grid-template-columns:minmax(0, 1fr); --main:#2FA7A0; --deep:#1F6F78; --tint:#dff3ef; position:relative; display:grid; grid-template-rows:auto 1fr auto auto; gap:14px; padding:12px 12px 16px; border-radius:36px; background:var(--white); box-shadow:0 8px 0 #dfe3ee, 0 24px 44px var(--shade); animation:rise .45s cubic-bezier(.2,1.2,.4,1) both; }
@@ -28,7 +29,7 @@ a { display:flex; align-items:center; color:inherit; text-decoration:none; trans
 .big { gap:14px; margin:0 6px; min-height:78px; padding:8px 18px 8px 9px; border-radius:26px; background:var(--main); color:var(--white); box-shadow:0 6px 0 var(--deep); } .big b { font-size:25px; line-height:1.1; } .big small { margin-top:2px; font-size:15.500px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .big > img { flex:none; width:96px; height:60px; border-radius:18px; object-fit:cover; box-shadow:0 0 0 3px var(--white); margin-left:3px; } .big i { flex:none; display:grid; place-items:center; width:60px; height:60px; border-radius:19px; background:rgba(255,255,255,.22); } .big i svg { width:36px; height:36px; }
 .more { display:flex; gap:10px; margin:0 6px; } .more a { flex:1; min-width:0; gap:10px; min-height:58px; padding:6px 12px; border-radius:20px; background:var(--tint); box-shadow:0 4px 0 color-mix(in srgb, var(--main) 28%, var(--tint)); } .more svg { flex:none; width:30px; height:30px; } .more b { font-size:16px; line-height:1.15; } .more small { font-size:14px; color:var(--soft); }
-a:focus-visible { outline:4px solid var(--navy); outline-offset:4px; }
+a:focus-visible, #mute:focus-visible { outline:4px solid var(--navy); outline-offset:4px; }
 @media (hover:hover) { a:hover { transform:translateY(-2px); } .big:hover { box-shadow:0 8px 0 var(--deep); } article:hover .pic img { transform:scale(1.04); } }
 a:active { transform:translateY(4px); } .big:active { box-shadow:0 2px 0 var(--deep); } .more a:active { box-shadow:none; }
 
@@ -36,8 +37,20 @@ a:active { transform:translateY(4px); } .big:active { box-shadow:0 2px 0 var(--d
   #hub { align-content:start; gap:16px; padding-top:max(24px, env(safe-area-inset-top)); } .games { grid-template-columns:minmax(0, 480px); justify-content:center; gap:22px; }
   .pic { aspect-ratio:2 / 1; max-height:none; } .words p { font-size:15px; } .logo svg { width:48px; height:48px; }
 }
+@media (max-width:760px) { #mute { width:48px; height:48px; right:max(14px, env(safe-area-inset-right)); top:max(14px, env(safe-area-inset-top)); border-radius:18px; } } @media (max-width:480px) { h1 { font-size:min(40px, 10.600vw); line-height:48px; } }
 @media (max-width:400px) { .more b { font-size:14.500px; letter-spacing:-.02em; } .more a { gap:7px; padding:6px 8px; } .more svg { width:26px; height:26px; } }
 /* a phone on its side: two cards without the big picture */
 @media (max-height:560px) and (min-width:561px) { .games { grid-template-columns:repeat(2, minmax(0, 1fr)); } .pic { display:none; } .stars { top:18px; right:18px; } .words { padding-right:112px; } .words p { display:none; } #hub { align-content:center; gap:12px; } h1 { font-size:32px; } header p { font-size:16px; margin-top:2px; } .big { min-height:66px; } }
+/* who plays, and how often the game was played */
+.who { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 14px; margin-top:12px; font-size:16px; font-weight:700; }
+#name { display:flex; align-items:center; gap:9px; max-width:100%; min-height:48px; padding:5px 18px 5px 7px; border:0; border-radius:20px; background:var(--white); color:inherit; font:inherit; font-size:18px; cursor:pointer; box-shadow:0 4px 0 #dfe3ee, 0 8px 16px var(--shade); } #name svg { flex:none; width:36px; height:36px; } #name b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #name:active { transform:translateY(3px); box-shadow:0 1px 0 #dfe3ee; }
+#ask { width:min(400px, calc(100vw - 32px)); padding:0; border:0; border-radius:36px; background:var(--white); color:var(--navy); box-shadow:0 8px 0 #dfe3ee, 0 24px 44px var(--shade); } #ask::backdrop { background:rgba(52,80,122,.45); }
+#ask form { display:grid; justify-items:center; gap:14px; padding:24px; } #ask svg { width:64px; height:64px; }
+#ask input { width:100%; min-height:60px; padding:0 16px; border:3px solid #cfd8e8; border-radius:22px; background:#fff; color:inherit; font:inherit; font-size:22px; font-weight:750; text-align:center; } #ask input::placeholder { color:var(--soft); font-weight:600; } #ask input:focus { outline:0; border-color:#2FA7A0; }
+#ask button { border:0; font:inherit; cursor:pointer; } #ask .go { width:100%; min-height:62px; border-radius:24px; background:#1F6F78; color:var(--white); font-size:24px; font-weight:800; box-shadow:0 6px 0 #154f56; } #ask .go:active { transform:translateY(4px); box-shadow:0 2px 0 #154f56; } #ask .skip { min-height:48px; padding:0 18px; border-radius:18px; background:none; color:var(--soft); font-size:17px; font-weight:700; }
+#name:focus-visible, #ask button:focus-visible { outline:4px solid var(--navy); outline-offset:3px; }
+@media (max-height:560px) { .who { margin-top:6px; } #name { min-height:44px; } #ask form { gap:8px; padding:12px 20px; } #ask svg { display:none; } #ask input { min-height:48px; } #ask .go { min-height:50px; } #ask .skip { min-height:44px; } }
 @media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; transition:none !important; } }
 @media (max-width:760px) { .sky i { zoom:.6; } }
+/* on its side: the name of the game and its stars share a short line */
+@media (max-height:560px) and (min-width:561px) and (max-width:860px) { .logo svg { width:42px; height:42px; } h2 { font-size:21px; } .stars small { display:none; } .words { padding-right:74px; gap:9px; } }

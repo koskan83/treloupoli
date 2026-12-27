@@ -1,7 +1,6 @@
 /** The strips above the tool bar that offer rooms and staff. */
 import { HIRE, ROOMS } from '../core/catalog';
-import { grown } from '../core/index';
-import type { GameState, GrowSide, RoomType, StaffRole } from '../core/types';
+import type { GameState, GrowSide, Rect, RoomType, StaffRole } from '../core/types';
 import { ALL_ROOMS, atWork, lockOf, type Lock } from './facts';
 import { I } from './icons';
 import type { Html } from './screens';
@@ -22,12 +21,13 @@ export function roomTray({ btn, pic, tag }: Html, s: GameState): string {
 export const roomHint = ({ pic }: Html, t: RoomType): string => `<div class="bt-panel bt-hint">${ROOMS[t].cures.length ? `<span class="bt-cures">${ROOMS[t].cures.map((l) => pic(`look:${l}`, 'bt-dot')).join('')}</span>` : ''}<p>${ROOM_ABOUT[t]}</p></div>`;
 
 /** Two strips of land for sale; the same strips are drawn on the grass. */
-export function landTray({ btn, tag }: Html, s: GameState, price: (side: GrowSide) => number): string {
+export interface Land { free: boolean; now: Rect; to(side: GrowSide): Rect | null; price(side: GrowSide): number; /** "το κτίριο" */ what: string; /** widest it can get, for the little drawing */ most: number }
+export function landTray({ btn, tag }: Pick<Html, 'btn' | 'tag'>, o: Land): string {
   const card = (side: GrowSide): string => {
-    const { building: b } = s.map, to = grown(s.map, side)?.building, k = 40 / 60, w = b.w * k, d = b.d * k, name = side === 'e' ? 'Στο πλάι' : 'Μπροστά';
+    const b = o.now, to = o.to(side), k = 40 / o.most, w = b.w * k, d = b.d * k, name = side === 'e' ? 'Στο πλάι' : 'Μπροστά';
     const pic = `<svg class="bt-plot" viewBox="0 0 48 40" aria-hidden="true"><rect x="2" y="2" width="${w}" height="${d}" rx="2" fill="#BFEBDD" stroke="#2FA7A0" stroke-width="2"/>${to ? `<rect x="${side === 'e' ? 2 + w : 2}" y="${side === 'e' ? 2 : 2 + d}" width="${side === 'e' ? (to.w - b.w) * k : w}" height="${side === 'e' ? d : (to.d - b.d) * k}" rx="2" fill="#FFD25E" stroke="#E0A02F" stroke-width="2"/>` : ''}</svg>`;
     if (!to) return btn('land', `${pic}<b>${name}</b><small>Δεν μεγαλώνει άλλο</small>`, { cls: 'bt-roomcard bt-landcard locked', off: true });
-    return btn(`grow:${side}`, `${pic}<b>${name}</b><small>${b.w / 2} × ${b.d / 2} → ${to.w / 2} × ${to.d / 2}</small>${tag(price(side))}`, { cls: 'bt-roomcard bt-landcard', label: `Μεγάλωσε το κτίριο: ${name}${s.money === null ? '' : `, ${euro(price(side))}`}` });
+    return btn(`grow:${side}`, `${pic}<b>${name}</b><small>${b.w / 2} × ${b.d / 2} → ${to.w / 2} × ${to.d / 2}</small>${tag(o.price(side))}`, { cls: 'bt-roomcard bt-landcard', label: `Μεγάλωσε ${o.what}: ${name}${o.free ? '' : `, ${euro(o.price(side))}`}` });
   };
   return `<div class="bt-panel bt-cards bt-landtray"><section><div>${card('e')}${card('s')}</div></section></div>`;
 }

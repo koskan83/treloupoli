@@ -6,13 +6,13 @@ import { depthAwareBlur } from 'three/addons/tsl/display/depthAwareBlur.js';
 
 export type Quality = 'high' | 'medium' | 'low';
 
-export interface Pipeline { render(): void; resize(w: number, h: number): void; quality: Quality; setQuality(q: Quality): void }
+export interface Pipeline { render(): void; resize(w: number, h: number): void; quality: Quality; setQuality(q: Quality): void; /** 1 = as sharp as the quality allows; less = fewer pixels, for a device that is still too slow on low */ setSharpness(s: number): void }
 
 const MAX_PIXELS: Record<Quality, number> = { high: 1920 * 1200 * 1.35, medium: 1600 * 1000, low: 1280 * 720 };
 
 export function buildPipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, start: Quality, opts: { /** see render/world-toy.ts: the contact-shade pass draws the simplified models of layer 1 */ proxies?: boolean } = {}): Pipeline {
   const pipe = new THREE.RenderPipeline(renderer);
-  let quality = start, w = 1, h = 1;
+  let quality = start, w = 1, h = 1, sharpness = 1;
   const px = uniform(new THREE.Vector2(1, 1));
 
   /*
@@ -62,7 +62,7 @@ export function buildPipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene
 
   const size = (): void => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const ratio = Math.min(dpr, Math.sqrt(MAX_PIXELS[quality] / Math.max(w * h, 1)));
+    const ratio = Math.min(dpr, Math.sqrt(MAX_PIXELS[quality] / Math.max(w * h, 1))) * sharpness;
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     (px.value as THREE.Vector2).set(w * ratio, h * ratio);
@@ -72,6 +72,7 @@ export function buildPipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene
     render: () => pipe.render(),
     resize(nw, nh) { w = nw; h = nh; size(); },
     get quality() { return quality; },
+    setSharpness(s) { sharpness = s; size(); },
     setQuality(q) { if (q === quality) return; quality = q; size(); build(); },
   };
 }

@@ -72,7 +72,7 @@ export function doing(p: ParkPerson, s: ParkState): string {
 }
 const WHY: Record<ParkProblem, string> = {
   outside: 'Έξω από το πάρκο δεν γίνεται', overlapsAttraction: 'Εδώ υπάρχει ήδη κάτι', overlapsPath: 'Εδώ περνάει μονοπάτι', overlapsScenery: 'Εδώ υπάρχει στολίδι',
-  overlapsPerson: 'Κάποιος στέκεται εδώ', gateBlocked: 'Η είσοδος του πάρκου πρέπει να μείνει ελεύθερη', badTrack: 'Οι ράγες δεν χωράνε έτσι', notFound: 'Δεν βρίσκω τίποτα εδώ', noMoney: 'Δεν φτάνουν τα χρήματα', notNow: 'Όχι τώρα, δοκίμασε σε λίγο',
+  overlapsPerson: 'Κάποιος στέκεται εδώ', gateBlocked: 'Η είσοδος του πάρκου πρέπει να μείνει ελεύθερη', badTrack: 'Οι ράγες δεν χωράνε έτσι', notFound: 'Δεν βρίσκω τίποτα εδώ', noMoney: 'Δεν φτάνουν τα χρήματα', full: 'Δεν μεγαλώνει άλλο', notNow: 'Όχι τώρα, δοκίμασε σε λίγο',
 };
 export const reason = (c: ParkCheck): string => (c.ok ? '' : WHY[c.problem]);
 /** how strong a feeling is, 0..10, in words */
