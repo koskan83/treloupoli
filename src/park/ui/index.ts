@@ -112,7 +112,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   // ---------------------------------------------------------------- page
   const ui = document.createElement('div');
   ui.className = 'bt pk';
-  ui.innerHTML = `<header class="bt-head"><div class="bt-title">${LOGO}<h1>Λούνα Παρκ Χαχανητό</h1></div><div class="bt-stats"></div></header>
+  ui.innerHTML = `<header class="bt-head"><div class="bt-title">${LOGO}<h1>Λούνα Παρκ Τρελούπολης</h1></div><div class="bt-stats"></div></header>
     <div class="bt-top"></div><div class="bt-left"><div class="bt-slot bt-moneyslot"></div><div class="bt-slot bt-goalslot"></div><div class="bt-slot bt-firstslot"></div></div><aside class="bt-side" aria-live="off"></aside>
     <div class="bt-dock"><div class="bt-toasts" role="status"></div><div class="bt-tray"></div><div class="bt-bar"></div></div>
     <div class="bt-bubble" hidden></div><div class="bt-label pk-cost" hidden></div><div class="bt-carry" hidden></div><div class="bt-card-back" hidden></div><div class="bt-ask" hidden></div>`;

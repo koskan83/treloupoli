@@ -40,7 +40,7 @@ export function menuCard(h: Html, o: { page: Page; resume: GameState | null; pic
   if (o.page === 'saves' && o.desk) return savesPage(btn, o.desk, o.saving);
   if (o.page === 'home') {
     const got = LEVELS.reduce((n, v) => n + starsOf(v.id), 0);
-    return homePage(btn, { logo: LOGO, title: 'Νοσοκομείο Χαχανητό', resume: o.resume && gameName(o.resume), calm: calmSwitch(h, o.calm), rows: [
+    return homePage(btn, { logo: LOGO, title: 'Νοσοκομείο Τρελούπολης', resume: o.resume && gameName(o.resume), calm: calmSwitch(h, o.calm), rows: [
       { act: 'page:levels', art: pic('look:patient_balloon'), tint: 'a', name: 'Πίστες', about: `${got} από ${LEVELS.length * 3} αστέρια` },
       { act: 'page:new', art: pic('item:reception_desk'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
       ...(o.desk ? [{ act: 'page:saves', art: I.save, tint: 'c' as const, name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το παιχνίδι σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό παιχνίδι' }] : []),

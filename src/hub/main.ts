@@ -37,7 +37,7 @@ function card(g: Game): string {
 }
 function show(): void {
   document.getElementById('hub')!.innerHTML = `<div class="sky" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 1600 420" preserveAspectRatio="none"><path d="M0 170C260 40 520 60 800 150s560 60 800-50v320H0z" fill="#CDEBD9"/><path d="M0 250c300-110 560-40 820 10s520-10 780-90v250H0z" fill="#A9DDB4"/><path d="M0 330c240-60 520-60 800-20s560 20 800-40v150H0z" fill="#7CC96B"/></svg></div>
-  <header><h1>Χαχανητό</h1><p>Τι θα παίξουμε;</p></header><div class="games">${GAMES.map(card).join('')}</div>`;
+  <header><h1>Τρελούπολη</h1><p>Τι θα παίξουμε;</p></header><div class="games">${GAMES.map(card).join('')}</div>`;
 }
 
 if (['new', 'fresh', 'crowd', 'evening'].some((k) => q.has(k))) location.replace(`hospital.html${location.search}`);

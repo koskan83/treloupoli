@@ -68,5 +68,5 @@ export const FESTIVAL: ParkLevel[] = [
   { id: 56, name: 'Ρεκόρ στις βόλτες', intro: 'Γύρω γύρω, πάνω κάτω, ξανά και ξανά. Ως πού μπορείς να φτάσεις;', money: 16000, arrivals: 22, goal: { kind: 'turns', n: 480 }, loseAt: 5, stars: [41, 60] },
   { id: 57, name: 'Το τέλειο πάρκο', intro: 'Χαρά, καθαριότητα, ποικιλία, ομορφιά. Όλα στο πιο ψηλό!', money: 17000, arrivals: 19, goal: { kind: 'rating', n: 79 }, loseAt: 5, stars: [38, 57] },
   { id: 58, name: 'Πλημμύρα από κόσμο', intro: 'Τόσο κόσμο δεν έχει ξαναδεί κανείς. Χρειάζεσαι πολλά, και όλα ανοιχτά!', money: 18000, arrivals: 27, goal: { kind: 'crowd', n: 108 }, loseAt: 5, stars: [24, 35] },
-  { id: 59, name: 'Χαχανητό για πάντα', intro: 'Η τελευταία πίστα. Κάνε όλη τη χώρα να γελάσει μαζί σου!', money: 20000, arrivals: 24, goal: { kind: 'happy', n: 350 }, loseAt: 5, stars: [42, 63] },
+  { id: 59, name: 'Τρελούπολη για πάντα', intro: 'Η τελευταία πίστα. Κάνε όλη τη χώρα να γελάσει μαζί σου!', money: 20000, arrivals: 24, goal: { kind: 'happy', n: 350 }, loseAt: 5, stars: [42, 63] },
 ];

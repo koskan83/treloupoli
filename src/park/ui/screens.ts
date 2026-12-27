@@ -33,7 +33,7 @@ export function menuCard({ btn, pic }: Html, o: { page: Page; resume: ParkState 
   const l = PARK_LEVELS.find((v) => v.id === o.pick) ?? PARK_LEVELS[0], calmSay = 'Τίποτα δεν χαλάει και κανείς δεν φεύγει στενοχωρημένος';
   const calm = btn('calm', `${I.calm}<span><b>Χωρίς άγχος</b><small>${calmSay}</small></span><i class="bt-switch"></i>`, { cls: 'bt-calm', label: `Χωρίς άγχος. ${calmSay}`, x: ` role="switch" aria-checked="${o.calm}"` });
   if (o.page === 'saves') return savesPage(btn, o.desk, o.saving);
-  if (o.page === 'home') return homePage(btn, { logo: LOGO, title: 'Λούνα Παρκ Χαχανητό', resume: o.resume && gameName(o.resume), calm, rows: [
+  if (o.page === 'home') return homePage(btn, { logo: LOGO, title: 'Λούνα Παρκ Τρελούπολης', resume: o.resume && gameName(o.resume), calm, rows: [
     { act: 'page:levels', art: pic('item:carousel'), tint: 'a', name: 'Πίστες', about: `${PARK_LEVELS.reduce((k, v) => k + starsOf(v.id), 0)} από ${PARK_LEVELS.length * 3} αστέρια` },
     { act: 'page:new', art: pic('item:ferris_wheel'), tint: 'b', name: 'Νέο παιχνίδι', about: 'Ελεύθερα, όπως θέλεις εσύ' },
     { act: 'page:saves', art: ALL.save, tint: 'c', name: 'Αποθηκευμένα', about: o.resume ? 'Κράτα το πάρκο σου ή άνοιξε άλλο' : 'Άνοιξε ένα παλιό πάρκο' },

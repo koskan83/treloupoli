@@ -13,7 +13,7 @@ export interface Ui { ready(): void; hideHint(): void }
 export function buildUi(on: { evening(v: boolean): void; pause(v: boolean): void }, start: { evening: boolean; still: boolean }): Ui {
   const ui = document.getElementById('ui')!;
   ui.innerHTML = `
-    <header class="title">${LOGO}<h1>Νοσοκομείο Χαχανητό</h1></header>
+    <header class="title">${LOGO}<h1>Νοσοκομείο Τρελούπολης</h1></header>
     <div class="buttons"><button id="b-light" type="button"></button><button id="b-pause" type="button"></button></div>
     <p class="hint" style="margin:0"><span class="mouse"><b>Σύρε</b> για μετακίνηση, <b>ροδέλα</b> για ζουμ, <b>δεξί κλικ</b> ή <b>Q / E</b> για περιστροφή. <b>Πάτα</b> κάποιον να χαρεί!</span><span class="touch"><b>Σύρε</b> για μετακίνηση, με <b>δύο δάχτυλα</b> ζουμ και περιστροφή. <b>Πάτα</b> κάποιον να χαρεί!</span></p>`;
   const load = document.createElement('div');
