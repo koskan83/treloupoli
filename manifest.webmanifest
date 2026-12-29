@@ -1,0 +1,22 @@
+{
+  "name": "Τρελούπολη",
+  "short_name": "Τρελούπολη",
+  "description": "Νοσοκομείο και λούνα παρκ με τις πιο αστείες αρρώστιες και τα πιο τρελά τρενάκια",
+  "lang": "el",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#BDE3FA",
+  "theme_color": "#BDE3FA",
+  "categories": ["games", "kids"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Νοσοκομείο", "url": "./hospital.html" },
+    { "name": "Λούνα Παρκ", "url": "./park.html" }
+  ]
+}
