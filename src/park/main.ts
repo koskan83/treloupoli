@@ -16,18 +16,20 @@ import { PARK_THOUGHTS, buildBubbles } from '../render/bubbles';
 import { createPark, demoPark, fillPark, loadPark } from './core/index';
 import { findParkLevel, parkLevelOf } from './core/levels';
 import { played } from '../player';
-import { PARK as SAVE, buildDesk, goKey } from '../saves';
+import { PARK as SAVE, buildDesk, copyOf, goKey } from '../saves';
 import { pageIn } from '../build/home';
 import { gameName } from './ui/screens';
 import { euro } from './ui/texts';
 import { TICKS_PER_SECOND, type ParkApi } from './core/types';
 import { buildPark } from './render/world';
+import { addRides } from './render/new-rides';
 import { buildParkTools, type NewPark, type Speed } from './ui/index';
 import { calmWanted, noteScore } from './ui/progress';
 import { audio } from '../audio/engine';
 import { ParkSound } from '../audio/park';
 import type { Audio } from '../audio/types';
 import '../small.css';
+import '../offline';
 
 const q = new URLSearchParams(location.search);
 const STEP = 1 / TICKS_PER_SECOND;
@@ -84,8 +86,8 @@ async function start(): Promise<void> {
   const evening = q.has('evening') || !!parkLevelOf(state)?.evening;
   light.setEvening(evening, true);
   const rig = buildCamera(canvas, { yaw: null });
-  const [models, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/park.glb'), loadCrowd(renderer, { looks: PARK_LOOKS }), startQuality()]); addPrizes(models, 'park'); crowd.outfit = wearing('park');
-  const world = buildPark(scene, models, { light, rig });
+  const [models, crowd, first] = await Promise.all([loadGlb(import.meta.env.BASE_URL + 'models/park.glb'), loadCrowd(renderer, { looks: PARK_LOOKS }), startQuality()]); addPrizes(models, 'park'); addRides(models); crowd.outfit = wearing('park');
+  const world = buildPark(scene, models, { light, rig, headOf: (id, out) => crowd.headOf(id, out), bang: (x, z) => place.boom(x, z) });
   world.sync(state);
   await world.ready;
   const bubbles = buildBubbles(crowd, PARK_THOUGHTS);
@@ -116,6 +118,16 @@ async function start(): Promise<void> {
     const c = rig.camera; want.setFromRotationMatrix(turn.lookAt(eye, ahead, upward)); if (seated) gaze.slerp(want, 1 - Math.exp(-dt * 9)); else gaze.copy(want); seated = true;
     c.position.copy(eye); c.quaternion.copy(gaze);
     c.fov = innerWidth < innerHeight ? 85 : 62; c.near = 0.2; c.far = 260; c.updateProjectionMatrix(); c.updateMatrixWorld();
+  };
+  /** The camera beside the rails: once in every run, on the first steep way down. */
+  let smiled = false; const ahead2 = new THREE.Vector3(), beside = new THREE.Vector3(), WORLD_UP = new THREE.Vector3(0, 1, 0);
+  const portrait = (): boolean => {
+    if (riding === null || !world.rideTime(riding)) { smiled = false; return false; }
+    if (smiled || !world.trainView(riding, eye, ahead, upward)) return false;
+    ahead2.subVectors(ahead, eye).normalize(); if (ahead2.y > -0.55) return false;
+    smiled = true; const c = rig.camera; beside.crossVectors(ahead2, WORLD_UP).normalize();
+    c.position.copy(eye).addScaledVector(ahead2, 5).addScaledVector(beside, 2.2).addScaledVector(upward, 3.4); turn.lookAt(c.position, eye.addScaledVector(ahead2, -1.6).addScaledVector(upward, -0.6), WORLD_UP); c.quaternion.setFromRotationMatrix(turn);
+    c.fov = 46; c.near = 0.2; c.far = 260; c.updateProjectionMatrix(); c.updateMatrixWorld(); return true;
   };
   // Two open tabs share one saved park: only the one played last may write it.
   const me = `${Date.now()}.${Math.random()}`;
@@ -149,7 +161,7 @@ async function start(): Promise<void> {
     hide: (id) => { carried = id; world.setHidden(id); },
     look: (x, z, size) => rig.goTo({ target: [x, 0, z], width: size, height: size * 0.62, yaw: rig.view.yaw, pitch: rig.view.pitch }),
     setCameraDragEnabled: (on) => rig.setDragEnabled(on),
-    headOf: (id, out) => crowd.headOf(id, out),
+    headOf: (id, out) => crowd.headOf(id, out), duckAt: (x, y) => world.duckAt(aim(x, y)), sparkle: (x, y, z) => world.sparkle(x, y, z),
     setSpeed: (v) => { speed = v; if (v) { place.menu = false; count(); } }, // time runs again: the start menu is gone
     setEvening: (on) => light.setEvening(on), dress: (o) => { crowd.outfit = o; },
     focus: (x, z) => rig.focus(x, z),
@@ -163,7 +175,7 @@ async function start(): Promise<void> {
     startMenu: backdrop, openMenu: !!menu || !!opened, evening,
   });
   if (!menu && !opened) count(); // no menu in front: time runs from the start
-  rig.onTap = (x, y) => { const id = tools.active ? null : pickPerson(x, y); if (id !== null) { crowd.poke(id); audio().play('poke'); } tools.onTap(x, y); };
+  rig.onTap = (x, y) => { const id = tools.active ? null : pickPerson(x, y); if (id !== null) { crowd.poke(id); audio().play('poke'); tools.onMeet(id); } tools.onTap(x, y); };
   rig.onHover = (x, y, mouse) => {
     tools.onHover(x, y, mouse);
     const id = mouse && !tools.active ? pickPerson(x, y) : null, item = mouse && !tools.active && id === null ? pickItem(x, y) : null;
@@ -205,8 +217,11 @@ async function start(): Promise<void> {
     canvas.classList.toggle('drag', rig.dragging);
     world.sync(state);
     world.update(real, dt, rig.camera, light.glow, light.evening, alpha);
-    eyes(dt); // the train has just moved
     const people = carried === null ? state.people : state.people.filter((p) => p.seat === null || p.attractionId !== carried);
+    if (portrait()) { // seen from the front first: whoever sits there is drawn for that camera
+      world.update(real, 0, rig.camera, light.glow, light.evening, alpha); crowd.sync(people, alpha, t, 0, rig.camera, world.poseOf); renderer.info.reset(); pipe.render(); tools.onPhoto(copyOf(canvas));
+    }
+    eyes(dt); // the train has just moved
     crowd.sync(people, alpha, t, sdt, rig.camera, world.poseOf); // after world.update: riders sit exactly where the ride is drawn
     bubbles.sync(people, t, sdt, rig.camera);
     tools.update(real, dt);
@@ -214,7 +229,7 @@ async function start(): Promise<void> {
     if (pipe.quality === 'high' || (n++ & 1) === 0) light.key.shadow.needsUpdate = true;
     renderer.info.reset();
     pipe.render();
-    if (riding === null) desk.drawn();
+    desk.drawn(riding === null);
     if (!shown) { shown = true; loaded(); }
 
     frames++; span += wall;

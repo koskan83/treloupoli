@@ -1,0 +1,18 @@
+/* The photo camera. The game lives on below it and can still be moved with a finger. */
+.bt.shooting { visibility:hidden; } .bt.ph { z-index:12; }
+.ph-frame { position:absolute; inset:0; width:100%; height:100%; } .ph-flash { position:absolute; inset:0; background:#fff; opacity:0; z-index:3; } .ph-flash.go { animation:ph-flash .45s ease-out; } @keyframes ph-flash { from { opacity:.95; } }
+.ph-bar { position:absolute; left:0; right:0; bottom:max(16px, env(safe-area-inset-bottom)); display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px 26px; padding:0 14px; z-index:2; }
+.ph-frames, .ph-acts { pointer-events:auto; display:flex; align-items:center; justify-content:center; gap:8px; padding:8px; border-radius:26px; background:var(--white); box-shadow:0 5px 0 #dfe3ee, 0 14px 30px var(--shade); }
+.bt .ph-frames button { flex-direction:column; gap:3px; width:74px; height:62px; font-size:13px; font-weight:800; box-shadow:none; transform:none; } .ph-frames i { width:30px; height:22px; border-radius:7px; box-shadow:inset 0 0 0 3px rgba(52,80,122,.22); }
+.bt .ph-button { width:76px; height:62px; border-radius:24px; background:#FF7F6B; box-shadow:0 5px 0 #d85a48; } .bt .ph-button svg { width:42px; height:42px; }
+.ph.done { background:rgba(52,80,122,.62); pointer-events:auto; } .ph-shot { position:absolute; inset:16px 16px 118px; display:grid; place-items:center; } .ph-shot canvas { max-width:100%; max-height:100%; min-width:0; min-height:0; border-radius:14px; box-shadow:0 0 0 8px var(--white), 0 18px 40px rgba(40,34,90,.4); animation:ph-in .35s ease-out; }
+@keyframes ph-in { from { transform:rotate(-5deg) scale(.8); opacity:0; } }
+@media (max-width:760px) { .ph-shot { inset:14px 14px 196px; } .ph-bar { gap:10px; } .bt .ph-frames button { width:min(64px, 17vw); min-width:0; } .ph-acts { flex-wrap:wrap; } .bt .ph-acts .bt-wide { padding:0 12px 0 8px; } }
+@media (max-height:500px) and (min-width:561px) { .ph-bar { bottom:8px; gap:8px; flex-wrap:nowrap; } .ph-shot { inset:12px 12px 88px; } .bt .ph-frames button { width:56px; height:50px; font-size:11px; } .ph-frames, .ph-acts { padding:5px; } .bt .ph-button { height:50px; } }
+@media (prefers-reduced-motion:reduce) { .ph-flash.go, .ph-shot canvas { animation:none; } }
+
+/* ---- the panel with the parties, the camera and the album */
+.bt-funlist { display:grid; gap:8px; margin-top:22px; } .bt .bt-funlist button { width:100%; justify-content:flex-start; gap:11px; min-height:56px; padding:6px 12px 7px 10px; text-align:left; background:#eef2f8; } .bt .bt-funlist button svg { width:34px; height:34px; } .bt-funlist span { flex:1; min-width:0; } .bt-funlist b, .bt-funlist small { display:block; } .bt-funlist b { font-size:16px; line-height:1.15; } .bt-funlist small { line-height:1.2; }
+.bt .bt-funlist button.big { background:#FFF1C9; box-shadow:0 4px 0 #f1d78c; } .bt .bt-funlist button[aria-disabled="true"] { opacity:.6; }
+/* on a telephone the whole list has to fit above the tools; one that waits still says how long */
+@media (max-width:480px) { .bt-funlist { gap:6px; margin-top:26px; } .bt .bt-funlist button { min-height:48px; } .bt-funlist button:not([aria-disabled="true"]) small { display:none; } }

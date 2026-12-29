@@ -44,13 +44,20 @@ a:active { transform:translateY(4px); } .big:active { box-shadow:0 2px 0 var(--d
 /* who plays, and how often the game was played */
 .who { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 14px; margin-top:12px; font-size:16px; font-weight:700; }
 #name { display:flex; align-items:center; gap:9px; max-width:100%; min-height:48px; padding:5px 18px 5px 7px; border:0; border-radius:20px; background:var(--white); color:inherit; font:inherit; font-size:18px; cursor:pointer; box-shadow:0 4px 0 #dfe3ee, 0 8px 16px var(--shade); } #name svg { flex:none; width:36px; height:36px; } #name b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #name:active { transform:translateY(3px); box-shadow:0 1px 0 #dfe3ee; }
-#ask { width:min(400px, calc(100vw - 32px)); padding:0; border:0; border-radius:36px; background:var(--white); color:var(--navy); box-shadow:0 8px 0 #dfe3ee, 0 24px 44px var(--shade); } #ask::backdrop { background:rgba(52,80,122,.45); }
-#ask form { display:grid; justify-items:center; gap:14px; padding:24px; } #ask svg { width:64px; height:64px; }
-#ask input { width:100%; min-height:60px; padding:0 16px; border:3px solid #cfd8e8; border-radius:22px; background:#fff; color:inherit; font:inherit; font-size:22px; font-weight:750; text-align:center; } #ask input::placeholder { color:var(--soft); font-weight:600; } #ask input:focus { outline:0; border-color:#2FA7A0; }
-#ask button { border:0; font:inherit; cursor:pointer; } #ask .go { width:100%; min-height:62px; border-radius:24px; background:#1F6F78; color:var(--white); font-size:24px; font-weight:800; box-shadow:0 6px 0 #154f56; } #ask .go:active { transform:translateY(4px); box-shadow:0 2px 0 #154f56; } #ask .skip { min-height:48px; padding:0 18px; border-radius:18px; background:none; color:var(--soft); font-size:17px; font-weight:700; }
-#name:focus-visible, #ask button:focus-visible { outline:4px solid var(--navy); outline-offset:3px; }
-@media (max-height:560px) { .who { margin-top:6px; } #name { min-height:44px; } #ask form { gap:8px; padding:12px 20px; } #ask svg { display:none; } #ask input { min-height:48px; } #ask .go { min-height:50px; } #ask .skip { min-height:44px; } }
+.ask { width:min(400px, calc(100vw - 32px)); padding:0; border:0; border-radius:36px; background:var(--white); color:var(--navy); box-shadow:0 8px 0 #dfe3ee, 0 24px 44px var(--shade); } .ask::backdrop { background:rgba(52,80,122,.45); }
+.ask form { display:grid; justify-items:center; gap:14px; padding:24px; } .ask svg { width:64px; height:64px; }
+.ask input { width:100%; min-height:60px; padding:0 16px; border:3px solid #cfd8e8; border-radius:22px; background:#fff; color:inherit; font:inherit; font-size:22px; font-weight:750; text-align:center; } .ask input::placeholder { color:var(--soft); font-weight:600; } .ask input:focus { outline:0; border-color:#2FA7A0; }
+.ask button { border:0; font:inherit; cursor:pointer; } .ask .go { width:100%; min-height:62px; border-radius:24px; background:#1F6F78; color:var(--white); font-size:24px; font-weight:800; box-shadow:0 6px 0 #154f56; } .ask .go:active { transform:translateY(4px); box-shadow:0 2px 0 #154f56; } .ask .skip { min-height:48px; padding:0 18px; border-radius:18px; background:none; color:var(--soft); font-size:17px; font-weight:700; }
+#name:focus-visible, .ask button:focus-visible { outline:4px solid var(--navy); outline-offset:3px; }
+@media (max-height:560px) { .who { margin-top:6px; } #name { min-height:44px; } .ask form { gap:8px; padding:12px 20px; } .ask svg { display:none; } .ask input { min-height:48px; } .ask .go { min-height:50px; } .ask .skip { min-height:44px; } }
 @media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; transition:none !important; } }
 @media (max-width:760px) { .sky i { zoom:.6; } }
 /* on its side: the name of the game and its stars share a short line */
 @media (max-height:560px) and (min-width:561px) and (max-width:860px) { .logo svg { width:42px; height:42px; } h2 { font-size:21px; } .stars small { display:none; } .words { padding-right:74px; gap:9px; } }
+/* a word from the menu, and the things for this device */
+.ask p { font-size:17px; line-height:1.4; font-weight:600; text-align:center; text-wrap:balance; } .ask h2 { text-align:center; }
+#tools { position:relative; display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+#tools > * { display:flex; align-items:center; gap:8px; min-height:48px; padding:5px 16px 5px 10px; border:0; border-radius:18px; background:var(--white); color:var(--navy); font:inherit; font-size:15px; font-weight:750; cursor:pointer; box-shadow:0 4px 0 #dfe3ee; } #tools svg { width:28px; height:28px; }
+#tools > *:active { transform:translateY(3px); box-shadow:0 1px 0 #dfe3ee; } #tools > *:focus-visible { outline:4px solid var(--navy); outline-offset:3px; }
+@media (max-width:480px) { #tools { gap:8px; } #tools > * { font-size:14px; padding:4px 12px 4px 8px; } }
+#tools small { margin-left:4px; color:var(--soft); }

@@ -35,8 +35,9 @@ import { CAR_GAP, distanceAt, layoutOf, onTrack } from '../core/coaster';
 import { lookOf, trackGeometry } from './park-coaster';
 import { LAWN, buildFence, pathGeometry, pavingMaterial } from './park-ground';
 import { buildParkGlow, type Pool } from './park-glow';
+import { buildFestival } from './festival';
 
-export interface ParkWorldOptions { /** with { follow: true } */ light?: Lighting; /** with { yaw: null }; its limits then follow the map */ rig?: CameraRig; /** no pop-in animations (still pictures) */ still?: boolean }
+export interface ParkWorldOptions { /** with { follow: true } */ light?: Lighting; /** with { yaw: null }; its limits then follow the map */ rig?: CameraRig; /** no pop-in animations (still pictures) */ still?: boolean; /** top of somebody's head, for hats and umbrellas */ headOf?(id: number, out: THREE.Vector3): boolean; /** a firework opens */ bang?(x: number, z: number): void }
 export interface ParkWorld {
   readonly group: THREE.Group;
   sync(state: ParkState): void;
@@ -54,6 +55,7 @@ export interface ParkWorld {
   /** Seconds into the run of a coaster as drawn now, 0 = in the station; null = has no rails or is hidden. */ rideTime(id: number): number | null;
   setHighlight(id: number | null): void;
   setHidden(id: number | null): void;
+  /** The duck on the loose under the finger. */ duckAt(ray: THREE.Ray): number | null; /** where something nice happened */ sparkle(x: number, y: number, z: number): void;
   /** Little cloud, for the building tools. */ puff(x: number, z: number, size?: number): void;
   /** Resolves when the light versions of all models are ready; drawing works before that too. */ readonly ready: Promise<void>;
   /** ms spent by the last rebuild */ readonly rebuildMs: number;
@@ -97,6 +99,8 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
   /** a ring of dust round a rectangle of 2a x 2b */
   const dust = (x: number, z: number, a: number, b: number, n: number, size: number, delay = 0): void => { for (let i = 0; i < n; i++) { const q = (i / n) * 6.283 + rnd(0.2), c = Math.cos(q), s = Math.sin(q), k = 1 / Math.max(Math.abs(c), Math.abs(s)); cloud(x + c * k * a, 0.15, z + s * k * b, c * 1.8, 0.6 + Math.random() * 0.5, s * 1.8, size, 0, 0.7, 3.2, delay); } };
   const puff = (x: number, z: number, size = 1): void => dust(x, z, size * 0.55, size * 0.55, Math.round(6 + size * 3), 0.4);
+
+  const fest = buildFestival(toys, group, { still: opts.still || matchMedia('(prefers-reduced-motion:reduce)').matches, headOf: opts.headOf, bang: opts.bang });
 
   // ---- glow round lamps and rides in the evening
   const uHalo = uniform(0), haloMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), hd = uv().sub(0.5).length().mul(2).oneMinus().clamp(0, 1) as any;
@@ -147,7 +151,7 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       insts.push(toys.batch({ name: rails, solid: near, mid: null, far, glass: null, box: near.boundingBox!, local: new THREE.Matrix4(), kids: [] }).add(base));
     }
     for (const r of rigs) {
-      const b = lib.part(o.type, r.node, train ? lookOf(o.id) : r.variant), inst = toys.batch(b).add(tmp.multiplyMatrices(base, partMatrix(r, 0, 1, rot, track)));
+      const b = lib.part(o.type, r.node, train ? lookOf(o.id) : r.variant), inst = toys.batch(b).add(tmp.multiplyMatrices(base, partMatrix(r, 0, 30, rot, track)));
       box.union(b.box.clone().applyMatrix4(rot)); moving.push({ rig: r, inst }); insts.push(inst);
     }
     box.min.x = Math.max(box.min.x, -def.w / 2); box.max.x = Math.min(box.max.x, def.w / 2); box.min.z = Math.max(box.min.z, -def.d / 2); box.max.z = Math.min(box.max.z, def.d / 2); // what stands beside it can be picked too
@@ -348,6 +352,7 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
         const k = p.t / p.life;
         p.inst.set(tmp.makeRotationFromQuaternion(camera.quaternion).multiply(rot.makeRotationZ(p.t * p.spin)).setPosition(p.x, p.y, p.z)); p.inst.scale = k >= 1 ? 0 : p.s * Math.min(1, k * 8) * (1 - k * k);
       }
+      fest.update(state, real, dt, alpha, camera); opts.light?.setGloom(fest.gloom);
       const e = camera.matrixWorld.elements;
       toys.update(camera, e[13] / Math.max(0.2, e[9]));
       glowMap.update(camera);
@@ -373,7 +378,7 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       const g = new THREE.Group(), b = lib.get(what), I = new THREE.Matrix4(), rigs = rigOf(what), rigged = new Set(rigs.map((r) => r.node));
       g.name = what; plainMesh(b, I, g);
       for (const k of b.kids) if (!rigged.has(k.name)) plainMesh(k, k.name === 'mv_bin_fill' ? k.local.clone().multiply(tmp.makeTranslation(0, -0.2, 0)) : k.local, g);
-      for (const r of rigs) plainMesh(lib.part(what, r.node, r.variant), partMatrix(r, 0, 1, new THREE.Matrix4()), g);
+      for (const r of rigs) plainMesh(lib.part(what, r.node, r.variant), partMatrix(r, 0, 30, new THREE.Matrix4()), g);
       return g;
     },
     trackModel(track, id, from) {
@@ -400,9 +405,9 @@ export function buildPark(scene: THREE.Scene, gltf: GLTF | null, opts: ParkWorld
       for (const p of things.values()) for (const i of p.insts) { const h = p.id === lit ? 1 : 0; if (i.highlight !== h) { i.highlight = h; i.touch(); } }
     },
     setHidden(id) { if (id !== hidden) { hidden = id; if (state) rebuild(state); } },
-    puff,
+    puff, duckAt: (ray) => fest.duckAt(ray), sparkle: (x, y, z) => { burst(x, y, z, 9, 0.45); },
     dispose() {
-      toys.dispose(); glowMap.dispose(); group.removeFromParent();
+      fest.dispose(); toys.dispose(); glowMap.dispose(); group.removeFromParent();
       for (const m of [paving, kerb, halos]) m.geometry.dispose();
       for (const m of [paveMat, kerbMat, haloMat, plain, plainGlass]) m.dispose();
       garden?.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });

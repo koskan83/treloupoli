@@ -2,6 +2,7 @@
 import type { ParkEvent, ParkState } from '../core/types';
 import type { Toast } from '../../build/toasts';
 import { hasStaff } from './hints';
+import { funNews } from './fun';
 import { I } from './icons';
 import { euro, placeName } from './texts';
 
@@ -10,6 +11,7 @@ export function buildNews(st: () => ParkState, toast: Toast): (e: ParkEvent) => 
   let sad: number[] = [];
   return (e) => {
     const s = st();
+    const w = funNews(e); if (w) { toast(w.text, w.icon, w.tone, w.go ? { go: w.go } : {}); return; }
     switch (e.type) {
       case 'wages': toast(`Πλήρωσες μισθούς: ${euro(e.amount)}`, I.staff, '', { key: 'wages', cool: 90 }); break;
       case 'help': toast(`Ο δήμαρχος σου έστειλε δώρο ${euro(e.amount)} για να συνεχίσεις!`, I.coin, 'good'); break;

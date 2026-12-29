@@ -177,3 +177,8 @@
 .bt-shower { position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:1; } .bt-shower i { position:absolute; top:-44px; animation:bt-fall 2s ease-in both; } .bt .bt-shower svg { width:36px; height:36px; }
 @media (min-width:621px) and (max-width:700px) { .bt-top { gap:6px; } .bt .bt-round { width:50px; } } @media (min-width:901px) and (max-width:1010px) { .bt:has(.bt-top [data-act="lab"]) .bt-night { display:none; } }
 @media (max-width:620px) { .bt-prizerow { grid-template-columns:repeat(3, minmax(0, 1fr)); } .bt-powers, .bt-purseline { grid-template-columns:minmax(0, 1fr); gap:10px; } }
+/* a game as a file */
+.bt-files { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; } .bt .bt-files .bt-wide { flex:0 1 auto; }
+
+/* the party button took the place of the name on screens that are not wide */
+@media (max-width:1380px) { .bt-title { display:none; } }

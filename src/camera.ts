@@ -136,7 +136,7 @@ export function buildCamera(el: HTMLElement, limits: CameraLimits = {}): CameraR
     zoomAt(e.clientX, e.clientY, Math.exp(Math.max(-240, Math.min(240, px)) * 0.0016));
   }, { passive: false });
   const MOVE = ['KeyQ', 'KeyE', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract'];
-  addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && MOVE.includes(e.code)) {
+  addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && MOVE.includes(e.code) && !(e.target as HTMLElement).closest?.('input')) {
     // a quick tap already turns a noticeable step; holding keeps turning
     if (!e.repeat && (e.code === 'KeyQ' || e.code === 'KeyE')) { goal.yaw += e.code === 'KeyE' ? 12 : -12; limit(); }
     keys.add(e.code); touched = true;

@@ -2,7 +2,8 @@
 import { ATTRACTIONS, SCENERY, footprint, place, statsOf } from '../park/core/catalog.ts';
 import { CAR_GAP, distanceAt, layoutOf, onTrack, type Layout } from '../park/core/coaster.ts';
 import { newPose, rideClock } from '../park/core/motion.ts';
-import type { Attraction, AttractionType, ParkEvent, ParkState } from '../park/core/types.ts';
+import { paradeAt, weatherOf } from '../park/core/days.ts';
+import { TICKS_PER_SECOND, type Attraction, type AttractionType, type ParkEvent, type ParkState } from '../park/core/types.ts';
 import { Place, byId, type Limits, type View } from './place.ts';
 import type { Audio, LoopName, SfxName } from './types.ts';
 
@@ -10,11 +11,12 @@ import type { Audio, LoopName, SfxName } from './types.ts';
 export const PARK_SOUND: Record<AttractionType, { act: [name: SfxName, pitch: number]; now?: [name: SfxName, pitch: number, every: number]; loop?: LoopName }> = {
   carousel: { act: ['bell', 1.1], loop: 'organ' }, ferris_wheel: { act: ['bell', 0.85] }, teacups: { act: ['bell', 1.3], now: ['giggle', 1.1, 7] },
   pirate_ship: { act: ['horn', 0.7], now: ['scream', 0.95, 6] }, bumper_cars: { act: ['bell', 1], now: ['boing', 1.2, 5] }, coaster: { act: ['horn', 1.1], loop: 'train' },
+  drop_tower: { act: ['bell', 0.95], now: ['scream', 1.1, 7] }, flume: { act: ['splash', 0.9], now: ['splash', 1, 6] }, haunted: { act: ['horn', 0.55], now: ['scream', 1.05, 9] }, park_train: { act: ['horn', 1.35], now: ['bell', 1.4, 9] },
   popcorn: { act: ['coin', 1] }, ice_cream: { act: ['coin', 1.08] }, lemonade: { act: ['coin', 0.94] }, balloons: { act: ['coin', 1.15] }, toilets: { act: ['door', 1] },
 };
 const LIMITS: Limits = {
   coin: { gap: 0.4, per10: 3, spare: 1.5 }, door: { gap: 3, per10: 1, spare: 1.5 }, gate: { gap: 5, per10: 1, spare: 1 }, bell: { gap: 2, per10: 2 }, horn: { gap: 4, per10: 1.5 },
-  giggle: { gap: 1.5, per10: 2.5, spare: 0.5 }, sad: { gap: 2, per10: 1.5 }, dizzy: { gap: 2, per10: 1.5 }, boing: { gap: 1.5, per10: 2, spare: 1 }, scream: { gap: 1.5, per10: 3 },
+  giggle: { gap: 1.5, per10: 2.5, spare: 0.5 }, sad: { gap: 2, per10: 1.5 }, dizzy: { gap: 2, per10: 1.5 }, boing: { gap: 1.5, per10: 2, spare: 1 }, scream: { gap: 1.5, per10: 3 }, bang: { gap: 0.25, per10: 12 },
 };
 /** all loops together: every one costs a phone something */
 export const LOOPS_AT_ONCE = 6;
@@ -47,6 +49,7 @@ interface Wanted { id: string; name: LoopName; key: number; x: number; z: number
 export class ParkSound extends Place {
   /** the coaster the player sits in */ riding: number | null = null;
   private train: Train = { x: 0, z: 0, dx: 0, dz: 1, slope: 0, v: 0, lift: false };
+  private front = { x: 0, z: 0, yaw: 0 };
   private playing = new Map<string, Wanted>();
   /** coasters whose train is on its way down: one scream each time */ private falling = new Set<number>();
   /** rides that run: when to be heard next */ private due = new Map<number, number>();
@@ -61,6 +64,7 @@ export class ParkSound extends Place {
     const far = first ? 0.4 : 1, wind = first ? Math.min(1, this.train.v / FAST) : 0;
     this.loop('birds', 0.32 * (1 - evening) * far); this.loop('crickets', 0.3 * evening * far); this.crowd(s.people, 0.6 * far);
     this.loop('wind', wind * 0.9, wind);
+    const rain = weatherOf(s) === 'rain'; this.loop('fountain', rain ? 0.42 * far : 0, 0.8);
     let organ = 0;
     const list: Wanted[] = [];
     const want = (name: LoopName, key: number, x: number, z: number, level: number, rate?: number, always = false): void => {
@@ -82,14 +86,19 @@ export class ParkSound extends Place {
         if (at === undefined || now >= at) { this.due.set(a.id, now + every * (0.6 + this.rnd() * 0.8)); if (at !== undefined) this.say(name, centre(a), { pitch, volume: 0.65 }); }
       }
     }
+    const march = s.fun?.party; // the music goes along with the parade
+    if (march?.what === 'parade' && paradeAt(march, (s.tick - march.since) / TICKS_PER_SECOND, 5, this.front)) { organ = Math.max(organ, this.loudAt(this.front.x, this.front.z)); want('organ', -1, this.front.x, this.front.z, 0.8); }
     for (const f of s.scenery) if (f.type === 'fountain' || f.type === 'color_fountain') { const c = middle(f, SCENERY[f.type]); want('fountain', f.id, c.x, c.z, 0.5); }
 
     this.audio.dim(this.audio.sound ? Math.min(first ? 0.6 : 1, 1 - 0.85 * Math.min(1, organ * 1.6)) : 1); // two waltzes at once are noise
-    const room = LOOPS_AT_ONCE - (evening < 0.97 ? 1 : 0) - (evening > 0.03 ? 1 : 0) - 1 - (first ? 1 : 0);
+    const room = LOOPS_AT_ONCE - (evening < 0.97 ? 1 : 0) - (evening > 0.03 ? 1 : 0) - 1 - (first ? 1 : 0) - (rain ? 1 : 0);
     if (list.length > room) { list.sort((p, q) => q.loud - p.loud); list.length = room; }
     for (const [id, o] of this.playing) if (!list.some((n) => n.id === id)) { this.playing.delete(id); this.audio.loop(o.name, 0, { key: o.key }); }
     for (const o of list) { this.playing.set(o.id, o); this.audio.loop(o.name, o.level, { key: o.key, rate: o.rate, x: o.x, z: o.z }); }
   }
+
+  /** a firework opens */
+  boom(x: number, z: number): void { this.say('bang', { x, z }, { pitch: 0.6 + this.rnd() * 0.35, volume: 0.55 }); }
 
   event(s: ParkState, e: ParkEvent): void {
     switch (e.type) {
@@ -100,6 +109,9 @@ export class ParkSound extends Place {
       case 'leftSad': this.say('sad', byId(s.people, e.personId), { volume: 0.8 }); break;
       case 'dizzy': this.say('dizzy', byId(s.people, e.personId), { volume: 0.8 }); break;
       case 'round': case 'power': this.tell('cheer'); break;
+      case 'happening': this.tell(e.what === 'won' ? 'cheer' : e.what === 'lost' ? 'dizzy' : e.kind === 'ducks' ? 'boing' : 'party'); break;
+      case 'duck': this.audio.play('boing', { pitch: 1.35 + this.rnd() * 0.25, volume: 0.7 }); this.audio.play('coin', { volume: 0.5 }); break;
+      case 'party': this.tell('party'); break;
       case 'smoking': this.tell('smoke', centre(byId(s.attractions, e.id))); break;
       case 'broke': this.tell('bang', centre(byId(s.attractions, e.id))); break;
       case 'repaired': this.tell('fixed', centre(byId(s.attractions, e.id))); break;

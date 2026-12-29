@@ -6,6 +6,7 @@ import { prepare } from '../loader';
 import type { Lighting } from '../lighting';
 import type { CameraRig } from '../camera';
 import type { GameState, Item, Person, Room } from '../core/types';
+import { ISLAND, MOUNTAIN } from '../core/levels-more';
 import { Batch, Inst, Toys, U, bakePieces, buildLibrary } from './world-toy';
 import { CORRIDOR, CutAway, LOOKS, birth, buildFloor, buildWalls, doorSpot, planShell, shellMaterial, type Owner, type Plan, type RoomLook } from './world-shell';
 import { itemParts, planDecor, type Hung } from './world-decor';
@@ -203,7 +204,7 @@ export function buildWorld(scene: THREE.Scene, propsGltf: GLTF | null, opts: Wor
       }
       garden?.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
       garden?.removeFromParent();
-      group.add((garden = buildGarden(toys, s.map)));
+      group.add((garden = buildGarden(toys, s.map))); U.roof.value.set(B.x - 0.3, B.z - 0.3, B.x + B.w + 0.3, B.z + B.d + 0.3); const home = s.level?.id; U.snow.value = MOUNTAIN.some((l) => l.id === home) ? 1 : 0; U.sand.value = ISLAND.some((l) => l.id === home) ? 1 : 0;
       const size = Math.hypot(s.map.w, s.map.d);
       opts.rig?.setLimits({ yaw: null, x: [B.x - 2, B.x + B.w + 2], z: [B.z - 2, B.z + B.d + 2], dist: [9, Math.max(60, size * 3.6)], reach: [size * 0.75 + 6, size * 0.95 + 12] });
     }

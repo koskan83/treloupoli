@@ -27,10 +27,16 @@ import { levelOf, points } from '../core/levels';
 import { muteButton, showTab, type Page } from './home';
 import { audio } from '../audio/engine';
 import { buildBell, buildVoice, followSwitches, toggleMute, toggleOne } from './sounds';
+import { hospitalFinds, newMemory, stick } from '../album';
+import { albumCard, foundText, stickerPic } from './album-ui';
+import { funPanel } from './fun-ui';
+import { buildPhoto } from './photo';
+import { gameName } from './screens';
 import { collect, lockedAt, wear, wearing, type Outfit } from '../prizes';
 import type { Power } from '../core/powers';
 import { lockLine, prizesCard, powerDone, shower, tellPrizes } from './prizes-ui';
 import type { SaveDesk } from '../saves';
+import { askFile, downloadText, fileName } from '../files';
 import { landTray, roomHint, roomTray, staffTray } from './trays';
 import { grown } from '../core/index';
 import './build.css';
@@ -141,7 +147,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   let plan: Plan | null = null, editRoom: number | null = null, demolish = false, hold: Hold | null = null;
   let tray: Tray = null, sel: Selection = null, ask: { text: string; yes: string; act: () => void; /** nothing gets lost */ mild?: boolean } | null = null;
   let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = ctx.openPage ?? 'home', saving: '' | 'busy' | 'saved' | 'full' = '';
-  let goalsFolded = matchMedia('(max-width:620px)').matches, firstFolded = goalsFolded, money = false, firstOver = false, sentSpeed: Speed = ctx.speed ?? 1;
+  let goalsFolded = matchMedia('(max-width:620px)').matches, firstFolded = goalsFolded, money = false, fun = false, firstOver = false, sentSpeed: Speed = ctx.speed ?? 1;
   const ledger = buildLedger(st().money);
   let speed: Speed = ctx.speed ?? 1, lastSpeed: Speed = speed || 1, evening = !!ctx.evening, following: number | null = null;
   /** choosing a room for the selected person; the queue portrait whose buttons are shown; the level chosen in the menu */
@@ -210,6 +216,9 @@ export function buildTools(ctx: BuildCtx): Tools {
   const html: Html = { btn, pic, hire, tag: (n) => tag(n) };
 
   const plain: Toast = buildToasts(E.toasts), toast: Toast = (text, icon, tone, o) => { if (tone === 'bad') voice.say('nope'); plain(text, icon, tone, o); }, news = buildNews(st, plain), carry = buildCarry(bp.group, ui);
+  // ---- stickers and pictures
+  const memory = newMemory(), praise = (ids: Iterable<string>): void => { const fresh = stick(ids); if (fresh.length) { plain(foundText(fresh), fresh.length === 1 ? stickerPic(fresh[0].id) : I.album, 'good'); audio().play('star', { volume: 0.6 }); } };
+  const photo = buildPhoto({ ui, grab: (then) => ctx.desk?.photo(then), title: () => (st().level ? `Νοσοκομείο · ${gameName(st())}` : 'Νοσοκομείο Τρελούπολης'), say: (n) => audio().play(n), taken: () => praise(['photo']), closed: () => { dirty = true; } });
   const line = buildLineUp(E.side, (station, person, before) => {
     const to = queueOf(station).indexOf(before); if (to >= 0) voice.during(() => { voice.say('place'); moveInQueue(station, person, to); });
   }, () => { dirty = true; });
@@ -257,17 +266,18 @@ export function buildTools(ctx: BuildCtx): Tools {
       + btn('book', I.book, { tip: 'Αρρώστιες', key: 'H', cls: 'bt-round' })
       + (lab ? btn('lab', I.idea, { tip: 'Έρευνα', key: 'J', cls: `bt-round${st().research?.current || !toFind(st()).some((t) => lockOf(st(), t)) ? '' : ' bt-dotted'}` }) : '')
       + btn('evening', evening ? I.sun : I.moon, { tip: evening ? 'Μέρα' : 'Βράδυ', key: 'L', cls: 'bt-round bt-night' })
-      + btn('prizes', I.gift, { tip: 'Βραβεία', key: 'V', cls: 'bt-round' }) + (innerWidth < (lab ? 386 : 334) ? '' : muteButton(btn)) + (ctx.newGame ? btn('menu', I.home, { tip: 'Μενού', key: 'O', cls: 'bt-round' }) : ''));
+      + btn('fun', I.party, { tip: 'Φωτογραφίες και άλμπουμ', key: 'F', cls: 'bt-round', x: ` aria-expanded="${fun}"` }) + (tight ? '' : btn('prizes', I.gift, { tip: 'Βραβεία', key: 'V', cls: 'bt-round' })) + (innerWidth < (lab ? 386 : 334) ? '' : muteButton(btn)) + (ctx.newGame ? btn('menu', I.home, { tip: 'Μενού', key: 'O', cls: 'bt-round' }) : ''));
   };
 
   const drawLeft = (): void => {
     ui.classList.toggle('busy', !!(tray || plan || hold || demolish || editRoom !== null));
     ui.classList.toggle('picked', !!sel); ui.classList.toggle('rooming', tray === 'rooms' && !plan && !hold);
     if (purse() === null) money = false;
-    put(E.money, money ? ledger.html(html, st()) : '');
-    put(E.goals, money || card === 'start' ? '' : goalsPanel(html, st(), goalsFolded));
-    const first = !firstOver && !!st().level && st().level?.result !== 'won', tip = money || first || card === 'start' ? null : advice(st(), advised); advised = tip?.key ?? '';
-    put(E.first, money || card === 'start' ? '' : first ? firstPanel(html, st(), firstFolded) : tip ? advicePanel(html, tip) : '', first ? 'first' : 'advice');
+    if (money) fun = false;
+    put(E.money, money ? ledger.html(html, st()) : fun ? funPanel(btn, 'Ώρα για παιχνίδι!', [], { evening, narrow: innerWidth < 620 }) : '', money ? 'money' : fun ? 'fun' : '');
+    put(E.goals, money || fun || card === 'start' ? '' : goalsPanel(html, st(), goalsFolded));
+    const first = !firstOver && !!st().level && st().level?.result !== 'won', tip = money || fun || first || card === 'start' ? null : advice(st(), advised); advised = tip?.key ?? '';
+    put(E.first, money || fun || card === 'start' ? '' : first ? firstPanel(html, st(), firstFolded) : tip ? advicePanel(html, tip) : '', first ? 'first' : 'advice');
     const h = card === 'start' ? null : st().happening ?? null, news = h ? `${h.kind} ${h.phase}` : '';
     put(E.hap, h ? happeningPanel(html, st()) : '', news);
     if (E.live.dataset.k !== news) { E.live.dataset.k = news; E.live.textContent = !h ? '' : h.phase === 'offered' ? 'Επείγον! Θα δεχτείς τους αρρώστους;' : h.kind === 'vip' ? 'Ήρθε μια σπουδαία επισκέπτρια' : h.kind === 'epidemic' ? 'Ξεκίνησε επιδημία' : 'Το επείγον ξεκίνησε'; }
@@ -363,7 +373,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     const was = E.card.dataset.k ?? '', now = card ?? '', seen = E.card.dataset.v ?? '', view = card === 'start' || card === 'menu' ? `${card} ${page}` : now;
     E.card.hidden = !card; E.card.dataset.k = now; E.card.dataset.v = view;
     if (card && card !== was) from = from ?? document.activeElement as HTMLElement | null;
-    put(E.card, card === 'prizes' || (card && page === 'prizes' && (card === 'start' || card === 'menu')) ? prizesCard(btn, { game: 'hospital', pic: (k) => pic(k as ThumbKey), page: card !== 'prizes', now: ctx.startMenu ? null : { tick: st().tick, money: st().money, resting: st().resting, can: (what) => sim.check({ type: 'power', what }).ok } }) : card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { page, resume: card === 'menu' && !lost() ? st() : null, pick, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', view);
+    put(E.card, card === 'album' ? albumCard(I.album, btn('resume', I.x, { cls: 'bt-sq bt-shutcard', label: 'Κλείσε' })) : card === 'prizes' || (card && page === 'prizes' && (card === 'start' || card === 'menu')) ? prizesCard(btn, { game: 'hospital', pic: (k) => pic(k as ThumbKey), page: card !== 'prizes', now: ctx.startMenu ? null : { tick: st().tick, money: st().money, resting: st().resting, can: (what) => sim.check({ type: 'power', what }).ok } }) : card === 'won' ? wonCard(html, st(), paper) : card === 'lost' ? lostCard(html, st()) : card === 'lab' ? labCard(html, st()) : card === 'book' ? bookCard(html, st()) : card ? menuCard(html, { page, resume: card === 'menu' && !lost() ? st() : null, pick, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : !!st().calm }) : '', view);
     showTab(E.card);
     for (const e of [E.head, E.top, E.hap, E.left, E.side, E.dock]) e.inert = !!(card || ask);
     E.card.inert = !!ask;
@@ -726,7 +736,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     if (hold) { dropHold(); if (plan) recheck(); return; }
     if (sending) { sending = false; dirty = true; return; }
     if (sel) { select(null); return; }
-    if (money && !plan) { money = false; dirty = true; return; }
+    if ((money || fun) && !plan) { money = fun = false; dirty = true; return; }
     if (plan?.edit) { const { id, was } = plan.edit, back = (): void => { reset(); select({ k: 'room', id }); }; if (planState(plan) === was) back(); else ask = { text: 'Να μείνει το δωμάτιο όπως ήταν;', yes: 'Ναι, όπως ήταν', act: back }; dirty = true; return; }
     if (plan && plan.items.length) { ask = { text: 'Να πετάξουμε το σχέδιο του δωματίου;', yes: 'Ναι, πέταξέ το', act: reset }; dirty = true; return; }
     reset();
@@ -888,10 +898,18 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'chapter': pick = firstIn(Number(arg)); break;
       case 'save': saveNow(); break;
       case 'load': { const n = Number(arg), go = (): void => { if (!ctx.desk?.load(n)) toast('Αυτό το παιχνίδι δεν ανοίγει πια.', I.trash); }; if (!ctx.desk?.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το αποθηκευμένο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; break; }
+      case 'tofile': if (!ctx.desk) break; if (!ctx.desk!.game()) break; voice.say('save'); downloadText(fileName('nosokomeio'), ctx.desk!.pack()); toast('Το αρχείο κατέβηκε. Φύλαξέ το!', I.toFile, 'good'); break;
+      case 'fromfile': if (!ctx.desk) break; askFile((text) => { // the player chose a file: from here on it is a press of its own
+        const go = (): void => { const r = ctx.desk!.unpack(text); if (r !== 'ok') { audio().play('nope'); toast(r === 'other' ? 'Αυτό είναι για το λούνα παρκ. Άνοιξέ το εκεί!' : 'Αυτό το αρχείο δεν είναι παιχνίδι της Τρελούπολης.', I.fromFile, 'bad'); } };
+        if (!ctx.desk!.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το παιχνίδι από το αρχείο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; draw();
+      }); break;
       case 'unsave': { const s = ctx.desk?.shelf.list().find((v) => v.n === Number(arg)); if (s) ask = { text: `Να σβήσουμε το αποθηκευμένο «${s.title}»; Δεν ξαναγυρίζει.`, yes: 'Ναι, σβήσε το', act: () => { ctx.desk!.shelf.remove(s.n); if (saving !== 'busy') saving = ''; } }; break; }
       case 'games': ctx.toGames?.(); break;
       case 'goals': goalsFolded = !goalsFolded; break;
       case 'purse': money = !money; break;
+      case 'fun': fun = !fun; money = false; break;
+      case 'album': if (lost()) break; if (hold) dropHold(); card = 'album'; break;
+      case 'photo': fun = money = false; voice.say(null); reset(); photo.start(); break;
       case 'advice': { const a = advice(st(), advised); if (a) { reset(); act(a.act); } break; }
       case 'first': { const v = firstSteps(st())[Number(arg)]; if (!v || v.ok) break; reset(); act(v.act); break; }
       case 'follow': if (sel?.k === 'person') following = following === sel.id ? null : sel.id; break;
@@ -922,7 +940,7 @@ export function buildTools(ctx: BuildCtx): Tools {
 
   // ---------------------------------------------------------------- input
   /** cards that can simply be put away */
-  const foldable = (): boolean => card === 'menu' || card === 'lab' || card === 'book' || card === 'prizes';
+  const foldable = (): boolean => card === 'menu' || card === 'lab' || card === 'book' || card === 'prizes' || card === 'album';
   ui.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) { if (e.target === E.ask) act('no'); else if (e.target === E.card && foldable()) act('resume'); if (dirty) draw(); return; }
     if ((e as PointerEvent).pointerType) touch = (e as PointerEvent).pointerType !== 'mouse';
@@ -1059,6 +1077,7 @@ export function buildTools(ctx: BuildCtx): Tools {
   canvas.addEventListener('pointerleave', onLeave);
 
   const onKey = (e: KeyboardEvent): void => {
+    if (photo.open) { if (e.type === 'keydown') photo.key(e); return; }
     if (e.key === 'Shift') shift = e.type === 'keydown';
     if (e.type !== 'keydown') return;
     const t = e.target as HTMLElement;
@@ -1091,6 +1110,9 @@ export function buildTools(ctx: BuildCtx): Tools {
       case 'Digit3': act('speed:4'); break;
       case 'KeyL': act('evening'); break;
       case 'KeyV': act('prizes'); break;
+      case 'KeyF': act('fun'); break;
+      case 'KeyC': act('photo'); break;
+      case 'KeyK': act('album'); break;
       case 'KeyB': if (free) act('tray:rooms'); break;
       case 'KeyN': if (free) act('tray:items'); break;
       case 'KeyP': if (free) act('tray:staff'); break;
@@ -1231,6 +1253,7 @@ export function buildTools(ctx: BuildCtx): Tools {
     e.style.transform = `translate(${Math.round(clamp(s.x, half, innerWidth - half))}px,${Math.round(Math.max(s.y, top))}px)`;
   };
 
+  if (card !== 'start') praise(hospitalFinds(st(), null, memory)); // what an older game has done already
   void (async () => {
     try { await renderThumbs(models, import.meta.env.BASE_URL + 'models/', loadBodies(import.meta.env.BASE_URL + 'models/'), (k, url) => { thumbs.set(k, url); dirty = true; }, () => !dead); }
     catch (e) { console.warn('[build] no pictures for the cards', e); }
@@ -1273,6 +1296,7 @@ export function buildTools(ctx: BuildCtx): Tools {
       if (e.type === 'paid' || e.type === 'help' || e.type === 'wages') ledger.event(e.type, e.amount, st().tick);
       if (e.type === 'round' || (e.type === 'power' && e.amount)) ledger.event('help', e.amount, st().tick);
       if (card === 'start') return; // only a backdrop
+      if (e.type !== 'paid' && e.type !== 'arrived') praise(hospitalFinds(st(), e, memory));
       if (e.type === 'round' || e.type === 'levelLost') noteScore(st());
       if (e.type === 'levelWon' || e.type === 'levelLost') { reset(); money = false; card = e.type === 'levelWon' ? 'won' : 'lost'; if (card === 'won' && st().level) { keepStars(st().level!.id, Math.max(1, st().level!.stars ?? 1)); pick = nextLevel(); } paper = card === 'won' && !calm ? confetti() : ''; if (card === 'won') voice.won(Math.max(1, st().level?.stars ?? 1)); else audio().play('lose'); draw(); return; }
       if (e.type === 'paid') coinAt(e.personId, `+${euro(e.amount)}`);

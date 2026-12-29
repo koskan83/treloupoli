@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, color, mix, normalLocal, positionGeometry, normalGeometry, sin, uniform, varying, vec3, vec4 } from 'three/tsl';
+import { Fn, attribute, color, mix, normalLocal, positionLocal, positionGeometry, normalGeometry, sin, uniform, varying, vec3, vec4 } from 'three/tsl';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { P } from '../palette';
@@ -15,6 +15,9 @@ import { MOVING } from './world-machines';
  */
 export const U = {
   t: uniform(0), glow: uniform(1), evening: uniform(0),
+  /** 0..1: snow lies on what looks up; leaves turn yellow and red */ snow: uniform(0), autumn: uniform(0),
+  /** 0..1: the ground is a beach */ sand: uniform(0),
+  /** x0, z0, x1, z1: no snow falls in here (the hospital has a roof, even if nobody sees it) */ roof: uniform(new THREE.Vector4(0, 0, 0, 0)),
 };
 const FLOATS = 16;
 /** Camera layers: 0 = seen by every pass, PROXY = light versions for shadow and contact-shade passes, DETAIL = main picture only. */
@@ -46,7 +49,14 @@ function solidMaterial(): THREE.MeshStandardNodeMaterial {
   const clean = mix(c.rgb, color(P.navy), night.mul(0.72));
   // soot: dark smudges in the model's own space, nothing at 0; worked out per vertex
   const g = positionGeometry as any, smudge = sin(g.x.mul(5.3).add(g.z.mul(3.1))).mul(sin(g.y.mul(4.4).add(g.x.mul(2.2)))).mul(0.3).add(0.72), soot = varying(e.w.mul(smudge).clamp(0, 1));
-  const base = mix(clean, clean.mul(0.16).add(vec3(0.018, 0.016, 0.026)), soot as any);
+  // the seasons, also per vertex. Only leaves sway, so only leaves turn; `place` has left the normal of the world in normalLocal
+  const w = U.roof as any, leaf = c.g.greaterThan(c.r.mul(1.12)).and(c.g.greaterThan(c.b.mul(1.2))).select(1, 0) as any, turned = varying(leaf.mul(fx.w.greaterThan(0.01).select(1, 0)).mul(U.autumn));
+  const hue = varying(sin(e.z.mul(7.3).add(g.x)).mul(0.5).add(0.5)), dressed: any = mix(clean, mix(color(0xf2a03c), color(0xd9603a), hue as any).mul(varying(c.g.mul(1.5).add(0.25))), turned as any);
+  const spot = varying(vec3(at('iA').w, 0, at('iC').w)) as any;
+  const inside = spot.x.greaterThan(w.x).and(spot.x.lessThan(w.z)).and(spot.z.greaterThan(w.y)).and(spot.z.lessThan(w.w)).select(0, 1);
+  const lies = (normalLocal as any).y.smoothstep(0.55, 0.85).mul((positionLocal as any).y.smoothstep(0.12, 0.5)).mul(U.snow).mul(inside);
+  const seen = mix(dressed, color(0xf4f8ff), lies);
+  const base = mix(seen, seen.mul(0.16).add(vec3(0.018, 0.016, 0.026)), soot as any);
   m.colorNode = base;
   m.roughnessNode = c.a;
   const pulse = sin(U.t.mul(2.1).add(e.z)).mul(0.16).mul(fx.y.oneMinus()).add(0.45);

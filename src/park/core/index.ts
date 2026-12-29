@@ -3,6 +3,7 @@ import * as park from './park.ts';
 
 export { FREE_ARRIVALS, PARK_LEVELS, parkLevelNo, parkLevelOf, parkMap, parkProgress, type ParkGoal, type ParkLevel } from './levels.ts';
 export { fixedTiles } from './paths.ts';
+export { lively, paradeAt, partyWait, seasonOf, weatherOf } from './days.ts';
 /** Without `money` and `level` everything is free. A level brings its own money and goals. */
 export function createPark(opts?: { seed?: number; level?: number; money?: number; calm?: boolean }): ParkApi { return park.createPark(opts); }
 /** Throws an Error with a message fit for the player if the data is broken or from another version. */

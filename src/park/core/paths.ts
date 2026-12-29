@@ -1,7 +1,7 @@
 import type { Attraction, GrowSide, ParkMap, Rect, Rot, Scenery } from './types.ts';
 import { TILE } from './types.ts';
 import { ATTRACTIONS, GROW, SCENERY, footprint, isRide, place } from './catalog.ts';
-import { newPose, seatPose } from './motion.ts';
+import { isLoop, newPose, seatPose } from './motion.ts';
 import { BODY, DX, DZ, Grid, overlap } from '../../core/grid.ts';
 import { PLATFORM, courseOf, type Under } from './coaster.ts';
 import type { RideType } from './types.ts';
@@ -159,11 +159,12 @@ const pose = newPose();
 /** The way from just inside the entrance (or, turned round, the exit) to a seat of a ride standing still, in the ride's own frame. */
 export function wayToSeat(type: RideType, seat: number, from: number, track = ''): P3[] {
   const def = ATTRACTIONS[type], h = def.d / 2, s = seatPose(type, seat, 0, def.time, pose, track), to: P3 = [s.x, s.y, s.z], out: P3[] = [[from, 0, h - 0.6]];
-  if (type === 'carousel' || type === 'teacups') { // round the outside, then straight in
+  if (type === 'carousel' || type === 'teacups' || type === 'drop_tower') { // round the outside, then straight in
     const r = h - 0.45, a0 = Math.atan2(from, h - 0.6), a1 = Math.atan2(s.x, s.z); let d = a1 - a0; if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI;
     const n = Math.max(1, Math.ceil(Math.abs(d) / 0.4));
     for (let k = 1; k <= n; k++) { const a = a0 + d * k / n; out.push([Math.sin(a) * r, 0, Math.cos(a) * r]); }
-  } else if (type === 'coaster') out.push([from, PLATFORM, 0.95], [s.x, PLATFORM, 0.75]); // up the steps, along the platform
+  } else if (isLoop(type)) out.push([s.x, 0, h - 0.6]); // along the edge, then straight in
+  else if (type === 'coaster') out.push([from, PLATFORM, 0.95], [s.x, PLATFORM, 0.75]); // up the steps, along the platform
   else if (type === 'bumper_cars') { const x = s.x + 1.35; out.push([x, 0, h - 0.6], [x, 0, s.z]); } // between the cars
   else { const z = Math.min(h - 0.6, 1.9); out.push([s.x, 0, z], [s.x, s.y, z]); } // up at the side
   out.push(to);

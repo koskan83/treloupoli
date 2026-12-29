@@ -8,7 +8,7 @@ import { confetti } from '../../build/screens';
 import { landTray } from '../../build/trays';
 import { allowed, parkPoints } from '../core/levels';
 import { ATTRACTIONS, GROW, STAFF, complete, footprint, isRide } from '../core/catalog';
-import { TILE, type AttractionType, type Attraction, type GrowSide, type ParkApi, type ParkCheck, type ParkCommand, type ParkEvent, type ParkPerson, type Rect, type Rot, type Scenery, type StaffRole } from '../core/types';
+import { TILE, type AttractionType, type Attraction, type GrowSide, type ParkApi, type ParkCheck, type ParkCommand, type ParkEvent, type ParkPerson, type PartyKind, type Rect, type Rot, type Scenery, type StaffRole } from '../core/types';
 import { fixedTiles, grown } from '../core/paths';
 import { MAX_PRICE, attractionCard, sceneryCard, staffCard, visitorCard } from './cards';
 import { btn, buildPut, clamp, esc } from './dom';
@@ -27,13 +27,19 @@ import { collect, lockedAt, wear, wearing, type Outfit } from '../../prizes';
 import type { Power } from '../../core/powers';
 import { prizesCard, powerDone, shower, tellPrizes } from '../../build/prizes-ui';
 import type { SaveDesk } from '../../saves';
-import { firstIn, firstPanel, goalsPanel, hintPanel, lostCard, menuCard, nextLevel, ratingPanel, wonCard, type Card, type NewPark } from './screens';
+import { askFile, downloadText, fileName } from '../../files';
+import { firstIn, firstPanel, gameName, goalsPanel, hintPanel, lostCard, menuCard, nextLevel, ratingPanel, wonCard, type Card, type NewPark } from './screens';
 import { bestRot, between, defOf, doorTile, inRect, isAttraction, isPath, joined, stroke, tileAt, type What } from './spots';
 import { STAFF_WORDS, euro, personName, placeName, reason } from './texts';
 import { renderThumbs } from './thumbs';
 import { attractionTray, coasterTray, sceneryTray, staffTray } from './trays';
 import { openBuilder, type Builder } from './builder';
 import { READY_TRACKS } from '../core/coaster';
+import { parkFinds, stick } from '../../album';
+import { albumCard, foundText, stickerPic } from '../../build/album-ui';
+import { funPanel } from '../../build/fun-ui';
+import { buildPhoto } from '../../build/photo';
+import { happeningPanel, partyRows, skyStat, weatherNews } from './fun';
 import '../../build/build.css';
 import '../../build/panels.css';
 import './park.css';
@@ -52,6 +58,7 @@ export interface ParkCtx {
   pickPerson(x: number, y: number): number | null;
   /** id of an attraction or a piece of scenery */ pickItem(x: number, y: number): number | null;
   headOf(id: number, out: THREE.Vector3): boolean;
+  /** a duck on the loose */ duckAt(x: number, y: number): number | null; /** something nice happened there */ sparkle(x: number, y: number, z: number): void;
   /** false: one finger or the left button no longer moves the camera */ setCameraDragEnabled(on: boolean): void;
   setSpeed(v: Speed): void; setEvening(on: boolean): void;
   /** what everybody wears, null = their own clothes */ dress(o: Outfit | null): void; focus(x: number, z: number): void;
@@ -64,6 +71,8 @@ export interface ParkTools {
   /** true = used */ onTap(x: number, y: number): boolean;
   onHover(x: number, y: number, isMouse: boolean): void;
   onEvent(e: ParkEvent): void;
+  /** somebody was touched */ onMeet(id: number): void;
+  /** the camera of the coaster took a picture of the ride */ onPhoto(pic: HTMLCanvasElement): void;
   /** something is being built or carried: no other hover or tap effects then */ readonly active: boolean;
 }
 
@@ -87,7 +96,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   let sel: Sel = null, over: Sel = null, ask: { text: string; yes: string; act: () => void; /** nothing gets lost */ mild?: boolean } | null = null;
   let card: Card | null = ctx.startMenu ? 'start' : ctx.openMenu ? 'menu' : st().level?.result === 'lost' ? 'lost' : null, paper = '', page: Page = ctx.openPage ?? 'home', saving: '' | 'busy' | 'saved' | 'full' = '', pick = st().level?.id ?? nextLevel();
   const small = matchMedia('(max-width:620px)').matches;
-  let hinted = '', goalsFolded = small, firstFolded = small, left: 'money' | 'rating' | null = null, firstOver = false;
+  let hinted = '', goalsFolded = small, firstFolded = small, left: 'money' | 'rating' | 'fun' | null = null, firstOver = false;
   let speed: Speed = 1, lastSpeed: Speed = 1, sentSpeed: Speed = 1, evening = ctx.evening, following: number | null = null;
   let drag: Drag | null = null, dragged = false, touch = matchMedia('(pointer:coarse)').matches, shift = false;
   let ptr: { x: number; y: number } | null = null, fresh = false, right: { x: number; y: number } | null = null, from: HTMLElement | null = null;
@@ -125,18 +134,22 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   const ui = document.createElement('div');
   ui.className = 'bt pk';
   ui.innerHTML = `<header class="bt-head"><div class="bt-title">${LOGO}<h1>Λούνα Παρκ Τρελούπολης</h1></div><div class="bt-stats"></div></header>
-    <div class="bt-top"></div><div class="bt-left"><div class="bt-slot bt-moneyslot"></div><div class="bt-slot bt-goalslot"></div><div class="bt-slot bt-firstslot"></div></div><aside class="bt-side" aria-live="off"></aside>
+    <div class="bt-top"></div><div class="bt-hapslot"></div><div class="bt-left"><div class="bt-slot bt-moneyslot"></div><div class="bt-slot bt-goalslot"></div><div class="bt-slot bt-firstslot"></div></div><aside class="bt-side" aria-live="off"></aside>
     <div class="bt-dock"><div class="bt-toasts" role="status"></div><div class="bt-tray"></div><div class="bt-bar"></div></div>
     <div class="bt-bubble" hidden></div><div class="bt-label pk-cost" hidden></div><div class="bt-carry" hidden></div><div class="bt-card-back" hidden></div><div class="bt-ask" hidden></div>`;
   document.body.append(ui);
   const el = (c: string): HTMLElement => ui.querySelector<HTMLElement>('.bt-' + c)!;
-  const E = { stats: el('stats'), top: el('top'), side: el('side'), toasts: el('toasts'), tray: el('tray'), bar: el('bar'), bubble: el('bubble'), label: el('label'), carry: el('carry'), ask: el('ask'), head: el('head'), left: el('left'), money: el('moneyslot'), goals: el('goalslot'), first: el('firstslot'), dock: el('dock'), card: el('card-back') };
+  const E = { stats: el('stats'), top: el('top'), hap: el('hapslot'), side: el('side'), toasts: el('toasts'), tray: el('tray'), bar: el('bar'), bubble: el('bubble'), label: el('label'), carry: el('carry'), ask: el('ask'), head: el('head'), left: el('left'), money: el('moneyslot'), goals: el('goalslot'), first: el('firstslot'), dock: el('dock'), card: el('card-back') };
   const put = buildPut(), thumbs = new Map<ThumbKey, string>();
   const pic = (k: ThumbKey, cls = 'bt-pic'): string => (thumbs.has(k) ? `<img class="${cls}" src="${thumbs.get(k)}" alt="" draggable="false">` : `<span class="${cls} bt-wait"></span>`);
   const tag = (price: number): string => (purse() === null ? '' : `<em class="bt-price${price > purse()! ? ' dear' : ''}">${euro(price)}</em>`);
   const hire = (r: StaffRole, cls = ''): string => btn(`hire:${r}`, `${I.plus}<span>Πρόσλαβε${purse() === null ? '' : ` · ${euro(STAFF[r].price)}`}</span>`, { cls: `bt-wide bt-go ${cls}${purse() !== null && STAFF[r].price > purse()! ? ' dear' : ''}`, label: `Πρόσλαβε ${STAFF_WORDS[r].one}${purse() === null ? '' : `, ${euro(STAFF[r].price)}`}` });
   const h: Html = { btn, pic, tag, hire };
   const plain: Toast = buildToasts(E.toasts), toast: Toast = (text, icon, tone, o) => { if (tone === 'bad') voice.say('nope'); plain(text, icon, tone, o); }, news = buildNews(st, plain);
+  // ---- stickers and pictures
+  const praise = (ids: Iterable<string>): void => { const fresh = stick(ids); if (fresh.length) { plain(foundText(fresh), fresh.length === 1 ? stickerPic(fresh[0].id) : ALL.album, 'good'); audio().play('star', { volume: 0.6 }); } };
+  const photo = buildPhoto({ ui, grab: (then) => ctx.desk.photo(then), title: () => (st().level ? `Λούνα Παρκ · ${gameName(st())}` : 'Λούνα Παρκ Τρελούπολης'), say: (n) => audio().play(n), taken: () => praise(['photo']), closed: () => { dirty = true; } });
+  let ridePic: HTMLCanvasElement | null = null; const turned = weatherNews(st), narrow = (): boolean => innerWidth < 430;
   const oops = (c: ParkCheck): void => { if (!c.ok) toast(reason(c), I.x, 'bad'); };
   const undoButtons = (): string => btn('undo', I.undo, { tip: 'Αναίρεση', key: 'Ctrl Z', off: !sim.canUndo, cls: 'bt-sq' }) + btn('redo', I.redo, { tip: 'Ξανά', key: 'Ctrl Y', off: !sim.canRedo, cls: 'bt-sq' });
 
@@ -144,16 +157,17 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     const s = st(), stat = (icon: string, n: number, tip: string, k: string): string => `<span class="bt-stat" data-s="${k}" data-tip="${tip}" role="img" aria-label="${tip}: ${n}">${icon}<b>${n}</b></span>`;
     put(E.stats, (s.money === null ? '' : btn('purse', `${I.coin}<b>${euro(s.money)}</b>`, { cls: `bt-stat bt-purse${s.money < 500 ? ' low' : ''}`, tip: 'Χρήματα', label: `Χρήματα: ${euro(s.money)}`, x: ` aria-expanded="${left === 'money'}"` }))
       + btn('rating', `${I.star}<b>${Math.floor(s.rating)}</b>`, { cls: 'bt-stat bt-purse pk-fame', tip: 'Πόσο καλό είναι το πάρκο, από 0 ως 100', label: `Βαθμός του πάρκου: ${Math.floor(s.rating)} στα 100`, x: ` aria-expanded="${left === 'rating'}"` })
-      + stat(I.people, visitors(s).length, 'Επισκέπτες μέσα', 'people') + stat(I.happy, s.stats.happyLeft, 'Έφυγαν χαρούμενοι', 'leftHappy') + stat(I.sad, s.stats.sadLeft, 'Έφυγαν στενοχωρημένοι', 'leftSad'));
+      + stat(I.people, visitors(s).length, 'Επισκέπτες μέσα', 'people') + stat(I.happy, s.stats.happyLeft, 'Έφυγαν χαρούμενοι', 'leftHappy') + stat(I.sad, s.stats.sadLeft, 'Έφυγαν στενοχωρημένοι', 'leftSad') + skyStat(s));
     const sp = (v: Speed, icon: string, tip: string, key: string): string => btn(`speed:${v}`, icon, { tip, key, on: speed === v });
     put(E.top, `<div class="bt-speed" role="group" aria-label="Ταχύτητα">${sp(0, I.pause, 'Παύση', 'Space')}${sp(1, I.s1, 'Κανονικά', '1')}${sp(2, I.s2, 'Γρήγορα', '2')}${sp(4, I.s4, 'Πολύ γρήγορα', '3')}</div>`
-      + btn('evening', evening ? I.sun : I.moon, { tip: evening ? 'Μέρα' : 'Βράδυ', key: 'L', cls: 'bt-round bt-night' }) + btn('prizes', ALL.gift, { tip: 'Βραβεία', key: 'V', cls: 'bt-round' }) + (innerWidth < 375 ? '' : muteButton(btn)) + btn('menu', I.home, { tip: 'Μενού', key: 'O', cls: 'bt-round' }));
+      + btn('evening', evening ? I.sun : I.moon, { tip: evening ? 'Μέρα' : 'Βράδυ', key: 'L', cls: 'bt-round bt-night' }) + btn('fun', ALL.party, { tip: 'Γιορτές, φωτογραφίες, άλμπουμ', key: 'F', cls: 'bt-round', x: ` aria-expanded="${left === 'fun'}"` }) + (narrow() ? '' : btn('prizes', ALL.gift, { tip: 'Βραβεία', key: 'V', cls: 'bt-round' })) + (innerWidth < 375 ? '' : muteButton(btn)) + btn('menu', I.home, { tip: 'Μενού', key: 'O', cls: 'bt-round' }));
   };
   const drawLeft = (): void => {
     ui.classList.toggle('busy', !!(tray || hold || path || doze || rails)); ui.classList.toggle('building', !!rails); ui.classList.toggle('riding', riding !== null || !!rails?.inside); ui.classList.toggle('picked', !!sel);
     if (purse() === null && left === 'money') left = null;
+    const news = card === 'start' ? '' : st().fun?.now?.kind ?? ''; put(E.hap, news ? happeningPanel(h, st()) : '', news); ui.classList.toggle('hap', !!news); ui.style.setProperty('--hap', `${news ? E.hap.offsetHeight + 12 : 0}px`);
     const list = card === 'start' ? [] : hints(sim, hinted), won = st().level?.result === 'won';
-    put(E.money, left === 'money' ? ledger.html(st()) : left === 'rating' ? ratingPanel(h, sim, list.slice(0, 2)) : '', left ?? '');
+    put(E.money, left === 'money' ? ledger.html(st()) : left === 'rating' ? ratingPanel(h, sim, list.slice(0, 2)) : left === 'fun' ? funPanel(btn, 'Ώρα για γιορτή!', partyRows(h, sim), { evening, narrow: narrow() }) : '', left ?? '');
     put(E.goals, left || card === 'start' ? '' : goalsPanel(h, st(), goalsFolded));
     const first = !firstOver && !!st().level && !won;
     hinted = list[0]?.key ?? '';
@@ -212,9 +226,9 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     const was = E.card.dataset.k ?? '', now = card ?? '', seen = E.card.dataset.v ?? '', view = card === 'start' || card === 'menu' ? `${card} ${page}` : now;
     E.card.hidden = !card; E.card.dataset.k = now; E.card.dataset.v = view;
     if (card && card !== was) from = from ?? (document.activeElement as HTMLElement | null);
-    put(E.card, card === 'prizes' || (card && page === 'prizes' && (card === 'start' || card === 'menu')) ? prizesCard(btn, { game: 'park', pic: (k) => h.pic(k as ThumbKey), page: card !== 'prizes', now: ctx.startMenu ? null : { tick: st().tick, money: st().money, resting: st().resting, can: (what) => sim.check({ type: 'power', what }).ok } }) : card === 'won' ? wonCard(h, st(), paper) : card === 'lost' ? lostCard(h, st()) : card ? menuCard(h, { page, pick, resume: card === 'menu' && !lost() ? st() : null, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : st().calm }) : '', view);
+    put(E.card, card === 'album' ? albumCard(ALL.album, btn('resume', I.x, { cls: 'bt-sq bt-shutcard', label: 'Κλείσε' })) : card === 'prizes' || (card && page === 'prizes' && (card === 'start' || card === 'menu')) ? prizesCard(btn, { game: 'park', pic: (k) => h.pic(k as ThumbKey), page: card !== 'prizes', now: ctx.startMenu ? null : { tick: st().tick, money: st().money, resting: st().resting, can: (what) => sim.check({ type: 'power', what }).ok } }) : card === 'won' ? wonCard(h, st(), paper) : card === 'lost' ? lostCard(h, st()) : card ? menuCard(h, { page, pick, resume: card === 'menu' && !lost() ? st() : null, desk: ctx.desk, saving, calm: ctx.startMenu ? calmWanted() : st().calm }) : '', view);
     showTab(E.card);
-    for (const e of [E.head, E.top, E.left, E.side, E.dock]) e.inert = !!(card || ask);
+    for (const e of [E.head, E.top, E.hap, E.left, E.side, E.dock]) e.inert = !!(card || ask);
     E.card.inert = !!ask;
     if (card && view !== seen) { E.card.scrollTop = 0; if (!ask) (E.card.querySelector<HTMLElement>('.bt-go') ?? E.card.querySelector<HTMLElement>('button'))?.focus({ focusVisible: false, preventScroll: true } as FocusOptions); }
     if (!card && was && from) { if (from.isConnected) from.focus({ focusVisible: false } as FocusOptions); from = null; }
@@ -244,7 +258,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   const buildRails = (id: number): void => {
     const a = placeOf(id); if (a?.type !== 'coaster') return;
     reset(); const r = rectOf({ k: 'place', id })!; ctx.look(r.x + r.w / 2, r.z + r.d / 2, innerWidth < 620 ? 30 : 44);
-    rails = openBuilder({ sim, run, say: (name, n) => voice.say(name, n === undefined ? {} : { ...pieceSound(n), weight: 1 }), scene: ctx.scene, draft: ctx.draft, trackModel: ctx.trackModel, watch, ride: ctx.ride, redraw: () => { dirty = true; }, still }, a); dirty = true;
+    rails = openBuilder({ sim, run, say: (name, n) => voice.say(name, n === undefined ? {} : { ...pieceSound(n), weight: 1 }), scene: ctx.scene, draft: ctx.draft, trackModel: ctx.trackModel, watch, ride: ctx.ride, redraw: () => { dirty = true; }, still, coded: () => praise(['code']) }, a); dirty = true;
   };
   const leaveRails = (): Attraction | undefined => { const r = rails; if (!r) return; rails = null; dirty = true; oops(r.finish()); on = joined(st()); return placeOf(r.id); };
   /** the button: says what comes next */
@@ -457,13 +471,22 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   /** a button or its key; what it does has a sound of its own or sounds like a button */
   const act = (a: string): void => voice.during(() => { voice.say('tap'); obey(a); });
   /** points of this endless game that are in the purse */
-  let given = -1;
+  let given = -1, nextGuest = -1;
   const obey = (a: string): void => {
     const [name, arg, more] = a.split(':');
     dirty = true;
     switch (name) {
       case 'tray': { const same = tray === arg && !hold && !path; reset(); tray = same ? null : (arg as Tray); if (tray === 'land') { const a = st().map.area; ctx.focus(a.x + a.w * 0.7, a.z + a.d * 0.75); } break; }
       case 'prizes': if (lost()) break; reset(); card = 'prizes'; break;
+      case 'fun': left = left === 'fun' ? null : 'fun'; if (left && innerWidth < 900) select(null); break;
+      case 'album': if (lost()) break; reset(); card = 'album'; break;
+      case 'photo': reset(); left = null; ridePic = null; voice.say(null); photo.start(); break;
+      case 'ridephoto': if (ridePic) { getOff(); photo.show(ridePic); } break;
+      case 'party': { const c = run({ type: 'party', what: arg as PartyKind }); if (!c.ok) { oops(c); break; } left = null; if (arg === 'fireworks' && !evening) { evening = true; ctx.setEvening(true); } const a = st().map.area; if (arg === 'fireworks') ctx.look(a.x + a.w / 2, a.z + a.d / 2, a.w + a.d); if (!speed) setSpeed(lastSpeed); break; }
+      case 'happening': { // the next one of them at every press
+        const n = st().fun?.now; if (!n) break; const list: { id: number; x: number; z: number }[] = n.ducks?.length ? n.ducks : st().people.filter((p) => p.guest === n.kind && p.activity !== 'leaving'); if (!list.length) break;
+        const q = list[++nextGuest % list.length]; reset(); if (n.ducks) ctx.look(q.x, q.z, 22); else { ctx.focus(q.x, q.z); select({ k: 'person', id: q.id }); } break;
+      }
       case 'wear': { const o = arg === 'none' ? null : arg as Outfit; if (o && lockedAt(o) !== null) break; voice.say('switch'); wear('park', o); ctx.dress(o); break; }
       case 'power': { // the card makes room, so that everybody sees what happens
         const what = arg as Power; if (ctx.startMenu || lockedAt(what) !== null || !run({ type: 'power', what }).ok) break;
@@ -481,7 +504,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       case 'cancel': cancel(); break;
       case 'close': select(null); break;
       case 'rails': buildRails(Number(arg)); break;
-      case 'rail': rails?.act(arg, more); break;
+      case 'rail': rails?.act(arg, arg === 'use' ? E.bar.querySelector('input')?.value ?? '' : more); break;
       case 'ready': railsInHand(arg); break;
       case 'ride': { const v = placeOf(Number(arg)); if (v && complete(v)) { reset(); riding = v.id; ctx.ride(v.id); if (!speed) setSpeed(lastSpeed); } break; }
       case 'getoff': { const id = riding; getOff(); if (id !== null) select({ k: 'place', id }); break; }
@@ -505,6 +528,11 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       case 'chapter': pick = firstIn(Number(arg)); break;
       case 'save': saveNow(); break;
       case 'load': { const n = Number(arg), go = (): void => { if (!ctx.desk.load(n)) toast('Αυτό το παιχνίδι δεν ανοίγει πια.', I.trash); }; if (!ctx.desk.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το αποθηκευμένο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; break; }
+      case 'tofile': if (!ctx.desk.game()) break; voice.say('save'); downloadText(fileName('parko'), ctx.desk.pack()); toast('Το αρχείο κατέβηκε. Φύλαξέ το!', I.toFile, 'good'); break;
+      case 'fromfile': askFile((text) => { // the player chose a file: from here on it is a press of its own
+        const go = (): void => { const r = ctx.desk.unpack(text); if (r !== 'ok') { audio().play('nope'); toast(r === 'other' ? 'Αυτό είναι για το νοσοκομείο. Άνοιξέ το εκεί!' : 'Αυτό το αρχείο δεν είναι παιχνίδι της Τρελούπολης.', I.fromFile, 'bad'); } };
+        if (!ctx.desk.game() || lost()) go(); else ask = { text: `Να ανοίξουμε το παιχνίδι από το αρχείο;${keepSay() || ' Το τωρινό θα κλείσει.'}`, yes: 'Ναι, άνοιξέ το', act: go, mild: true }; draw();
+      }); break;
       case 'unsave': { const s = ctx.desk.shelf.list().find((v) => v.n === Number(arg)); if (s) ask = { text: `Να σβήσουμε το αποθηκευμένο «${s.title}»; Δεν ξαναγυρίζει.`, yes: 'Ναι, σβήσε το', act: () => { ctx.desk.shelf.remove(s.n); if (saving !== 'busy') saving = ''; } }; break; }
       case 'games': ctx.toGames(); break;
       case 'calm': { voice.say('switch'); const v = !(ctx.startMenu ? calmWanted() : st().calm); keepCalm(v); if (!ctx.startMenu) run({ type: 'setCalm', on: v }); break; }
@@ -541,7 +569,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
   // ---------------------------------------------------------------- input on the page
   ui.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-    if (!b) { if (e.target === E.ask) act('no'); else if (e.target === E.card && (card === 'menu' || card === 'prizes')) act('resume'); if (dirty) draw(); return; }
+    if (!b) { if (e.target === E.ask) act('no'); else if (e.target === E.card && (card === 'menu' || card === 'prizes' || card === 'album')) act('resume'); if (dirty) draw(); return; }
     if ((e as PointerEvent).pointerType) touch = (e as PointerEvent).pointerType !== 'mouse';
     if (e.detail > 1 && E.bar.contains(b) && performance.now() - barAt < 600) return; // a double click must not hit the button that just appeared there
     if (b.getAttribute('aria-disabled') === 'true') { voice.during(() => voice.say('nope')); return; }
@@ -648,8 +676,9 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Shift') shift = true;
+    if (photo.open) { photo.key(e); return; }
     const t = e.target as HTMLElement;
-    if (t.closest?.('input,textarea,select')) return;
+    if (t.closest?.('input,textarea,select')) { if (t.closest('.pk-code') && (e.code === 'Enter' || e.code === 'NumpadEnter')) { act('rail:use'); draw(); } else if (e.code === 'Escape' && rails) { act('rail:code'); draw(); } return; }
     const onButton = t !== document.body && !!t.closest?.('button');
     if (e.ctrlKey || e.metaKey) {
       if (e.code === 'KeyS') { e.preventDefault(); if (!ask && (!card || card === 'menu') && !e.repeat) { if (page !== 'saves' || !card) { act('menu'); page = 'saves'; } if (ctx.desk.game() && ctx.desk.shelf.placeFor(ctx.desk.game()) !== null) saveNow(); draw(); } return; }
@@ -661,7 +690,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     if (e.code === 'KeyM') { if (!e.repeat) { act('mute'); draw(); } return; } // also in front of a menu
     if (e.code === 'Escape' && drag?.k === 'staff' && drag.moved) { drag.dead = true; E.carry.hidden = true; ghost.clear(); return; }
     if (ask || card) {
-      if (e.code === 'Escape') { if (ask) act('no'); else if ((card === 'start' || card === 'menu') && page !== 'home') act('page:home'); else if (card === 'menu' || card === 'prizes') act('resume'); draw(); }
+      if (e.code === 'Escape') { if (ask) act('no'); else if ((card === 'start' || card === 'menu') && page !== 'home') act('page:home'); else if (card === 'menu' || card === 'prizes' || card === 'album') act('resume'); draw(); }
       if (e.code === 'Tab') { e.preventDefault(); const b = [...(ask ? E.ask : E.card).querySelectorAll<HTMLElement>('button')], n = b.length, i = b.indexOf(document.activeElement as HTMLElement); b[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n]?.focus(); }
       return;
     }
@@ -679,6 +708,9 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       case 'Digit3': act('speed:4'); break;
       case 'KeyL': act('evening'); break;
       case 'KeyV': act('prizes'); break;
+      case 'KeyF': act('fun'); break;
+      case 'KeyC': act('photo'); break;
+      case 'KeyJ': act('album'); break;
       case 'KeyB': act('path'); break;
       case 'KeyN': act('tray:rides'); break;
       case 'KeyK': act('tray:shops'); break;
@@ -716,6 +748,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       if (t && isPath(st(), ...t)) { const c = run({ type: 'removePath', tiles: [t] }); if (!c.ok) oops(c); on = joined(st()); }
       return true;
     }
+    const duck = ctx.duckAt(x, y); if (duck !== null) { const d = st().fun?.now?.ducks?.find((v) => v.id === duck); voice.say(null); if (d && run({ type: 'catchDuck', id: duck }).ok) { ctx.sparkle(d.x, 0.7, d.z); return true; } }
     if (sending && sel?.k === 'person') { const g = ctx.groundAt(x, y); if (g && sendTo(sel.id, g)) sending = false; return true; }
     if (tray === 'land') { const g = ctx.groundAt(x, y), side = g && (['e', 's'] as const).find((v) => { const r = plotRect(v); return r && inRect(r, g.x, g.z); }); if (side) { act(`grow:${side}`); return true; } }
     const s = hit(x, y), had = !!(sel || tray);
@@ -761,6 +794,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     ui.prepend(d); setTimeout(() => d.remove(), 1500);
   };
 
+  if (card !== 'start') praise(parkFinds(st(), null)); // what an older game has done already
   void renderThumbs(ctx.model, import.meta.env.BASE_URL + 'models/', (k, url) => { thumbs.set(k, url); dirty = true; }).catch((e: unknown) => console.warn('[park] no pictures for the cards', e));
   draw();
 
@@ -776,7 +810,7 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
         clock = 0; dirty = true;
         if (hold?.set && !drag) { const c = sim.check(command(hold.what, hold.x, hold.z, hold.rot)); if (c.ok !== hold.check?.ok) { hold.check = c; showHold(); } }
       }
-      ledger.watch(st());
+      ledger.watch(st()); if (card !== 'start') { const w = turned(); if (w) plain(w.text, w.icon, '', { key: 'sky', cool: 40 }); }
       if (following !== null) { if (ctx.headOf(following, head)) ctx.focus(head.x, head.z); else following = null; }
       const m = doze ? over : hold || path || rails || riding !== null ? null : sel;
       ghost.mark(rectOf(m), doze); showPlots(); ghost.update(t); floaters();
@@ -784,6 +818,8 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
     },
     onTap(x, y) { const used = voice.during(() => tap(x, y)); if (dirty) draw(); return used; },
     onHover(x, y, isMouse) { if (!isMouse) return; touch = false; if (hold) hold.touch = false; ptr = { x, y }; fresh = true; },
+    onMeet(id) { const p = personOf(id); if (p && card !== 'start') praise([p.look]); },
+    onPhoto(pic) { ridePic = pic; audio().play('stamp'); plain('Χαμογέλα! Βγήκε η φωτογραφία της βόλτας', ALL.camera, 'good', { go: 'ridephoto' }); praise(['frontcar']); },
     onEvent(e) {
       const at = e.type === 'paid' ? placeOf(e.id) : undefined;
       if (e.type === 'paid') ledger.event(at && !isRide(at.type) ? 'shop' : 'ride', e.amount, st().tick);
@@ -794,8 +830,9 @@ export function buildParkTools(ctx: ParkCtx): ParkTools {
       if (e.type === 'levelWon' || e.type === 'levelLost') {
         reset(); left = null; ask = null; card = e.type === 'levelWon' ? 'won' : 'lost';
         if (card === 'won' && st().level) keepStars(st().level!.id, Math.max(1, st().level!.stars));
-        paper = card === 'won' && !still ? confetti() : ''; if (card === 'won') voice.won(Math.max(1, st().level?.stars ?? 1)); else audio().play('lose'); draw(); return;
+        praise(parkFinds(st(), e)); paper = card === 'won' && !still ? confetti() : ''; if (card === 'won') voice.won(Math.max(1, st().level?.stars ?? 1)); else audio().play('lose'); draw(); return;
       }
+      if (e.type !== 'paid' && e.type !== 'arrived') praise(parkFinds(st(), e));
       if (e.type === 'paid') { if (e.amount > 0) coinAt(e.personId, `+${euro(e.amount)}`); return; }
       news(e);
       if (e.type !== 'leftHappy' && e.type !== 'leftSad') return;

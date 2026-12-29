@@ -61,6 +61,13 @@ export const NIGHT: ParkLevel[] = [
   { id: 51, name: 'Ουρές ως την πύλη', intro: 'Όλη η πόλη θέλει να μπει μαζί. Φτιάξε χώρο για όλους!', money: 17000, arrivals: 24, goal: { kind: 'crowd', n: 100 }, loseAt: 5, evening: true, stars: [22, 33] },
   { id: 52, name: 'Η λάμψη', intro: 'Χίλια λαμπάκια και ένα γεμάτο ταμείο. Απόψε όλα είναι ανοιχτά!', money: 15000, arrivals: 22, goal: { kind: 'earned', n: 9000 }, loseAt: 5, evening: true, stars: [29, 42] },
 ];
+export const SEASON: ParkLevel[] = [
+  { id: 60, name: 'Ανοιξιάτικη μπόρα', intro: 'Ομπρέλες ανοιχτές! Όταν βρέχει, όλοι θέλουν παιχνίδια με σκεπή.', money: 15000, arrivals: 18, goal: { kind: 'happy', n: 110 }, loseAt: 5, fresh: true, season: 'spring', stars: [22, 32] },
+  { id: 61, name: 'Σκάσαμε από τη ζέστη!', intro: 'Παγωτά, λεμονάδες και μια νεροτσουλήθρα. Δρόσισέ τους όλους!', money: 15000, arrivals: 20, goal: { kind: 'sold', n: 420 }, loseAt: 5, fresh: true, season: 'summer', stars: [19, 27] },
+  { id: 62, name: 'Μπου!', intro: 'Φθινόπωρο, φύλλα και φαντασματάκια. Ποιος θα μπει στο σπίτι του τρόμου;', money: 15000, arrivals: 20, goal: { kind: 'turns', n: 330 }, loseAt: 5, fresh: true, season: 'autumn', evening: true, stars: [32, 47] },
+  { id: 63, name: 'Χιονισμένο πάρκο', intro: 'Όλα άσπρα! Κράτα τον κόσμο χαρούμενο και το πάρκο καθαρό.', money: 16000, arrivals: 19, goal: { kind: 'rating', n: 80 }, loseAt: 5, fresh: true, season: 'winter', stars: [27, 40] },
+  { id: 64, name: 'Δέκα παιχνίδια, τέσσερις εποχές', intro: 'Ο καιρός αλλάζει συνέχεια. Φτιάξε ένα πάρκο που έχει κάτι για κάθε μέρα!', money: 18000, arrivals: 21, goal: { kind: 'rides', n: 7 }, loseAt: 5, fresh: true, stars: [26, 38] },
+];
 export const FESTIVAL: ParkLevel[] = [
   { id: 53, name: 'Όλοι καλεσμένοι', intro: 'Το φεστιβάλ αρχίζει! Στείλε τον κόσμο σπίτι με ένα μεγάλο χαμόγελο.', money: 16000, arrivals: 21, goal: { kind: 'happy', n: 230 }, loseAt: 5, stars: [32, 47] },
   { id: 54, name: 'Χίλιες γεύσεις', intro: 'Οι καλύτεροι πάγκοι της χώρας σε ένα πάρκο. Μην αφήσεις κανέναν πεινασμένο!', money: 15000, arrivals: 22, goal: { kind: 'sold', n: 720 }, loseAt: 5, stars: [31, 46] },

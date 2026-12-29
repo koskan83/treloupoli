@@ -13,7 +13,7 @@ import { nextLine } from './prizes-ui';
 import { euro } from './texts';
 
 export type NewGame = `level${number}` | 'free' | 'demo';
-export type Card = 'start' | 'menu' | 'won' | 'lost' | 'lab' | 'book' | 'prizes';
+export type Card = 'start' | 'menu' | 'won' | 'lost' | 'lab' | 'book' | 'prizes' | 'album';
 export interface Html {
   btn(act: string, inner: string, o?: { cls?: string; on?: boolean; off?: boolean; label?: string; x?: string }): string;
   pic(k: ThumbKey, cls?: string): string;

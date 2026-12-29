@@ -10,6 +10,8 @@ const KINDS = Object.keys(ATTRACTIONS) as AttractionType[], THINGS = Object.keys
 function anything(p: Park, r: (n: number) => number): ParkCommand | null {
   const s = p.state, any = <Q,>(l: Q[]) => l[r(l.length || 1)] as Q | undefined, path = () => { for (let k = 0; k < 60; k++) { const x = 6 + 2 * r(28), z = 6 + 2 * r(21); if (s.paths[(z / 2) * 34 + x / 2]) return [x, z]; } return [34, 44]; };
   const pick = r(100), staff = s.people.filter((q) => q.kind === 'staff'), a = any(s.attractions);
+  if (r(40) === 0) return { type: 'party', what: r(2) ? 'parade' : 'fireworks' };
+  if (s.fun?.now?.ducks?.length && r(6) === 0) return { type: 'catchDuck', id: s.fun.now.ducks[r(s.fun.now.ducks.length)].id };
   if (pick < 22) { const [x, z] = path(), n = 1 + r(8), along = r(2); return { type: 'buildPath', tiles: rect(x - 2 * r(2) * (along ? n : 1), z - 2 * r(2) * (along ? 1 : n), along ? 2 * n : 2 + 2 * r(2), along ? 2 + 2 * r(2) : 2 * n) }; }
   if (pick < 36) { // beside a path, front to it
     const [x, z] = path(), what = KINDS[r(KINDS.length)], rot = r(4) as Rot, q = ATTRACTIONS[what], [w, d] = footprint(q.w, q.d, rot), off = 2 * r(5);

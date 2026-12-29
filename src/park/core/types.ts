@@ -10,7 +10,7 @@ import type { Clip, Door, Mood, Rect, Rot, Upset } from '../../core/types.ts';
 export type { Clip, Door, Mood, Rect, Rot };
 export { TILE, TICKS_PER_SECOND } from '../../core/types.ts';
 
-export type RideType = 'carousel' | 'ferris_wheel' | 'teacups' | 'pirate_ship' | 'bumper_cars' | 'coaster';
+export type RideType = 'carousel' | 'ferris_wheel' | 'teacups' | 'pirate_ship' | 'bumper_cars' | 'coaster' | 'drop_tower' | 'flume' | 'haunted' | 'park_train';
 export type ShopType = 'popcorn' | 'ice_cream' | 'lemonade' | 'balloons' | 'toilets';
 export type AttractionType = RideType | ShopType;
 export type SceneryType = 'park_bench' | 'park_bin' | 'park_lamp' | 'flower_bed' | 'park_tree' | 'fountain' | 'topiary' | 'flag_pole' | 'rainbow' | 'rocket' | 'color_fountain' | 'gold_duck';
@@ -24,7 +24,15 @@ export type ParkThought = 'heart' | 'star' | 'question' | 'clock' | 'sleep' | 'w
 /** What a visitor carries, drawn in the hand or above it */
 export type Carry = 'popcorn' | 'ice_cream' | 'lemonade' | 'balloon';
 export type ParkActivity = 'arriving' | 'walking' | 'queueing' | 'boarding' | 'riding' | 'buying' | 'eating' | 'sitting' | 'dizzy' | 'toilet' | 'leaving'
-  | 'idle' | 'sweeping' | 'repairing' | 'entertaining';
+  | 'idle' | 'sweeping' | 'repairing' | 'entertaining' | /** a parade or fireworks */ 'watching';
+
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export type Weather = 'sun' | 'rain' | 'heat' | 'snow';
+/** trip = a school comes, birthday = a small party that wants treats, star = somebody famous who wants the best rides, ducks = to be caught by hand */
+export type HappeningKind = 'trip' | 'birthday' | 'star' | 'ducks';
+export interface ParkHappening { kind: HappeningKind; /** tick when it is over */ until: number; need: number; done: number; /** euros */ reward: number; /** guests still to come through the gate */ more: number; ducks?: { id: number; x: number; z: number }[] }
+export type PartyKind = 'parade' | 'fireworks';
+export interface ParkParty { what: PartyKind; since: number; until: number; /** parade: x, z, x, z ... */ route?: number[] }
 
 /** What spoils a visit. shut = closed while they stood in line, full = every line was full, nothing = no ride to their taste */
 export type ParkWhy = 'dear' | 'nothing' | 'full' | 'wait' | 'broken' | 'shut' | 'hungry' | 'thirsty' | 'toilet' | 'tired' | 'dizzy' | 'litter';
@@ -46,6 +54,7 @@ export interface ParkPerson {
   /** attraction being used, queued for, or repaired */ attractionId: number | null;
   /** seat while riding: the renderer places the rider with seatPose() of motion.ts, finer than 10 Hz */ seat: number | null;
   visitor: Visitor | null;
+  /** came for a happening */ guest?: HappeningKind;
 }
 
 export interface Attraction {
@@ -69,12 +78,14 @@ export interface ParkState {
   attractions: Attraction[]; scenery: Scenery[]; litter: Litter[]; people: ParkPerson[];
   /** 0..100: happiness, cleanliness, variety; brings visitors */ rating: number;
   /** whole euros; null = all free (tests) */ money: number | null;
-  stats: { arrived: number; happyLeft: number; sadLeft: number; rides: number; /** most visitors at one time */ peak: number; /** things sold at the stands */ sold?: number; /** rides on coasters */ coaster?: number };
+  stats: { arrived: number; happyLeft: number; sadLeft: number; rides: number; /** most visitors at one time */ peak: number; /** things sold at the stands */ sold?: number; /** rides on coasters */ coaster?: number; /** happenings that went well */ handled?: number };
   level: { id: number; since: number; result: 'playing' | 'won' | 'lost'; stars: 0 | 1 | 2 | 3; /** endless game only: the round being played, from 1 */ round?: number; /** endless game only: totals when this round began */ base?: { happy: number; turns: number; sold: number; coaster: number }; /** endless game only: was played without stress for a while */ eased?: true } | null;
   calm: boolean;
   /** goes up whenever paths, attractions or scenery change */ layoutRev: number;
   /** rides the player asked to have repaired, first first */ repairs?: number[];
   /** powers that have been used */ resting?: Resting;
+  /** days.ts. next = tick of the next happening, count = how many there were, rest = tick from which the next party may begin */
+  fun?: { next: number; count: number; now: ParkHappening | null; party?: ParkParty; rest?: number };
   /** engine only */ rng?: number;
 }
 
@@ -101,6 +112,8 @@ export type ParkCommand =
   | { type: 'setCalm'; on: boolean }
   /** see src/core/powers.ts */
   | { type: 'power'; what: Power }
+  | { type: 'party'; what: PartyKind }
+  | { type: 'catchDuck'; id: number }
   /** buys land: the park grows by one strip on that side (see grown() in paths.ts). For good: undo does not bring the money back */
   | { type: 'expand'; side: GrowSide };
 /** beside, or in front: there the gate moves along and the street becomes part of the park */
@@ -119,7 +132,10 @@ export type ParkEvent =
   | { type: 'levelWon' | 'levelLost' }
   /** endless game: a new round begins, with a gift for the one just done */
   | { type: 'round'; round: number; amount: number }
-  | { type: 'power'; what: Power; /** euros */ amount: number };
+  | { type: 'power'; what: Power; /** euros */ amount: number }
+  | { type: 'happening'; what: 'started' | 'won' | 'lost'; kind: HappeningKind; amount: number }
+  | { type: 'duck'; x: number; z: number; amount: number }
+  | { type: 'party'; what: PartyKind };
 
 export interface ParkApi {
   readonly state: ParkState;

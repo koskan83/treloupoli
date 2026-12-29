@@ -3,6 +3,8 @@
  * `key` itself is the game that goes on by itself; beside it there are six places for the player and one, AUTO, that keeps
  * the game that was left for another one. Every place has its game under `key.slot.N` and what the menu shows of it in `key.slots`.
  */
+import { packGame, readGame } from './files.ts';
+
 export const HOSPITAL = 'themehospital.save.v1', PARK = 'themehospital.park.v1';
 /** set just before a game reloads the page or the main menu opens it, so that it starts at once instead of in its menu */
 export const goKey = (key: string): string => (key === PARK ? 'themehospital.park.go' : 'themehospital.go');
@@ -56,6 +58,11 @@ export function buildShelf(key: string, store: Pick<Storage, 'getItem' | 'setIte
 }
 function open(): Storage | null { try { return localStorage; } catch { return null; } }
 
+/** The whole canvas, on one of its own; the same moment counts as below. A picture from a small screen is made at least 1280 long. */
+export function copyOf(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas'), k = Math.max(1, 1280 / Math.max(canvas.width, canvas.height)), g = c.getContext('2d')!; c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k); // the size first: it clears the settings
+  g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, c.width, c.height); return c;
+}
 /** Small picture of the canvas. Only right after it was drawn, in the same task: later a WebGPU canvas is empty. */
 export function snapshot(canvas: HTMLCanvasElement, w = 288, h = 180): string {
   try {
@@ -72,11 +79,14 @@ export function whenText(ms: number, now = Date.now()): string {
 
 /** What the menus of a game can do with its saves. */
 export interface SaveDesk {
+  /** the next picture that is drawn, whole, on a canvas of its own */ photo(then: (c: HTMLCanvasElement) => void): void;
   shelf: Shelf;
   /** the running game, or '' behind the start menu */ game(): string;
   /** saves the running game with a picture, then says how it went */ save(done: (ok: boolean) => void): void;
   /** opens a saved game; the page loads anew. false = it cannot be read */ load(n: number): boolean;
   /** the running game will be kept when another one starts */ keeps(): boolean;
+  /** the running game as the text of a file */ pack(): string;
+  /** opens a game from a file; the page loads anew. other = it belongs to the other game */ unpack(text: string): 'ok' | 'bad' | 'other';
 }
 /** what the main menu shows of the game that goes on by itself */
 export function readLast(key: string): Label | null {
@@ -84,13 +94,13 @@ export function readLast(key: string): Label | null {
 }
 const writeLast = (key: string, l: Label | null): void => { try { if (l) localStorage.setItem(`${key}.meta`, JSON.stringify(l)); else localStorage.removeItem(`${key}.meta`); } catch { /* full or blocked: only the picture is missing */ } };
 interface Desk { key: string; /** nothing to save: only a backdrop, or a speed test */ idle: boolean; /** seed and level */ game: string; json(): string; label(): Omit<Label, 'game' | 'pic'>; /** throws when it is broken */ check(json: string): void; /** worth keeping when the player starts something else */ worth(): boolean; /** writes the game that goes on by itself */ write(json: string): void; canvas: HTMLCanvasElement; reload(): void }
-export interface FullDesk extends SaveDesk { /** call right after every frame */ drawn(): void; /** the running game goes to the AUTO place, before another one takes over */ setAside(): void; /** after every save that happens by itself */ noted(): void }
+export interface FullDesk extends SaveDesk { /** call right after every frame; own = not from inside a ride, so good for the saved games */ drawn(own?: boolean): void; /** the running game goes to the AUTO place, before another one takes over */ setAside(): void; /** after every save that happens by itself */ noted(): void }
 export function buildDesk(o: Desk, shelf = buildShelf(o.key)): FullDesk {
-  let waiting: ((pic: string) => void) | null = null, last = '', stale = true;
+  let waiting: ((pic: string) => void) | null = null, last = '', stale = true, shot: ((c: HTMLCanvasElement) => void) | null = null;
   const put = (n: number, pic: string): boolean => shelf.put(n, o.json(), { ...o.label(), game: o.game, pic });
   const setAside = (): void => { if (!o.idle && o.worth()) put(AUTO, last); writeLast(o.key, null); };
   return {
-    shelf, setAside,
+    shelf, setAside, photo: (then) => { shot = then; },
     game: () => (o.idle ? '' : o.game),
     keeps: () => !o.idle && o.worth(),
     noted() { if (!o.idle) { writeLast(o.key, { ...o.label(), game: '', pic: last }); stale = true; } },
@@ -108,6 +118,15 @@ export function buildDesk(o: Desk, shelf = buildShelf(o.key)): FullDesk {
       try { o.write(json); if (slot) writeLast(o.key, slot); } catch (e) { console.warn('[save]', e); return false; }
       o.reload(); return true;
     },
-    drawn() { if (waiting) waiting((last = snapshot(o.canvas))); else if (stale && !o.idle) { stale = false; last = snapshot(o.canvas); } },
+    pack: () => packGame({ of: o.key === PARK ? 'park' : 'hospital', ...o.label(), json: o.json() }),
+    unpack(text) {
+      const g = readGame(text); if (!g) return 'bad';
+      if ((g.of === 'park') !== (o.key === PARK)) return 'other';
+      try { o.check(g.json); } catch (e) { console.warn('[file]', e); return 'bad'; }
+      setAside();
+      try { o.write(g.json); writeLast(o.key, { game: '', title: g.title, note: g.note, pic: '' }); } catch (e) { console.warn('[file]', e); return 'bad'; }
+      o.reload(); return 'ok';
+    },
+    drawn(own = true) { if (shot) { const then = shot; shot = null; then(copyOf(o.canvas)); } if (!own) return; if (waiting) waiting((last = snapshot(o.canvas))); else if (stale && !o.idle) { stale = false; last = snapshot(o.canvas); } },
   };
 }

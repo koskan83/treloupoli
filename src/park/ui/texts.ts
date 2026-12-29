@@ -12,6 +12,10 @@ export const ABOUT: Record<AttractionType, string> = {
   pirate_ship: 'Για γενναίους! Κουνάει σαν φουρτούνα.',
   bumper_cars: 'Μπαμ και μπουμ, και όλοι γελάνε.',
   coaster: 'Χτίσε τις ράγες όπως θέλεις εσύ!',
+  drop_tower: 'Πάνω αργά αργά… και κάτω μονομιάς!',
+  flume: 'Κατεβαίνεις με κορμό και γίνεσαι μούσκεμα!',
+  haunted: 'Φαντάσματα που κάνουν μπου και γελάνε.',
+  park_train: 'Μια ήσυχη βόλτα με τσαφ τσουφ, για όλους.',
   popcorn: 'Ζεστό και τραγανό, για όποιον πείνασε.',
   ice_cream: 'Τρεις μπάλες, παρακαλώ!',
   lemonade: 'Δροσιά για όποιον διψάει.',
@@ -94,6 +98,7 @@ export function doing(p: ParkPerson, s: ParkState): string {
     case 'sweeping': return 'Σκουπίζει';
     case 'repairing': return at ? `Επισκευάζει: ${at}` : 'Επισκευάζει';
     case 'entertaining': return 'Κάνει τον κόσμο να γελάει';
+    case 'watching': return 'Χαζεύει τη γιορτή!';
   }
 }
 const WHY: Record<ParkProblem, string> = {

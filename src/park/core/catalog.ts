@@ -22,6 +22,10 @@ export const ATTRACTIONS: Record<AttractionType, AttractionDef> = {
   bumper_cars: { name: 'Συγκρουόμενα', kind: 'ride', price: 4000, ticket: 18, w: 14, d: 10, seats: 8, time: 30, excitement: 6, intensity: 5, nausea: 2, entry: [-2, 5.5], exit: [2, 5.5], need: null },
   // time, feelings and ticket of a finished coaster come from its track: statsOf()
   coaster: { name: 'Τρενάκι', kind: 'ride', price: 3000, ticket: 20, w: 10, d: 4, seats: COASTER_SEATS, time: 24, excitement: 8, intensity: 7, nausea: 5, entry: [-2, 2.5], exit: [2, 2.5], need: null },
+  drop_tower: { name: 'Πύργος πτώσης', kind: 'ride', price: 5500, ticket: 24, w: 6, d: 6, seats: 12, time: 24, excitement: 8, intensity: 8, nausea: 4, entry: [-2, 3.5], exit: [2, 3.5], need: null },
+  flume: { name: 'Νεροτσουλήθρα', kind: 'ride', price: 6000, ticket: 22, w: 14, d: 10, seats: 12, time: 34, excitement: 7, intensity: 5, nausea: 3, entry: [-2, 5.5], exit: [2, 5.5], need: null },
+  haunted: { name: 'Σπίτι του τρόμου', kind: 'ride', price: 4500, ticket: 18, w: 12, d: 10, seats: 8, time: 30, excitement: 6, intensity: 6, nausea: 1, entry: [-3, 5.5], exit: [3, 5.5], need: null },
+  park_train: { name: 'Τρενάκι περιπάτου', kind: 'ride', price: 3500, ticket: 14, w: 16, d: 12, seats: 12, time: 36, excitement: 4, intensity: 1, nausea: 1, entry: [-3, 6.5], exit: [3, 6.5], need: null },
   popcorn: { name: 'Ποπ κορν', kind: 'shop', price: 700, ticket: 8, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
   ice_cream: { name: 'Παγωτά', kind: 'shop', price: 800, ticket: 8, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'hunger' },
   lemonade: { name: 'Λεμονάδες', kind: 'shop', price: 700, ticket: 6, w: 4, d: 4, seats: 1, time: 3, excitement: 0, intensity: 0, nausea: 0, entry: [-1, 2.5], exit: [-1, 2.5], need: 'thirst' },

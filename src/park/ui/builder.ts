@@ -9,6 +9,7 @@ import { MAX_PIECES, PIECES, distanceAt, frameAt, layoutOf, trackPrice, type Lay
 import type { SfxName } from '../../audio/types';
 import type { Attraction, ParkApi, ParkCheck, ParkCommand } from '../core/types';
 import type { Html } from './html';
+import { readTrackCode, trackCode } from '../core/track-code';
 import { I } from './icons';
 import { esc } from './dom';
 import { euro, feelings, reason } from './texts';
@@ -22,6 +23,7 @@ export interface BuilderCtx {
   /** keeps a point of the park in view */ watch(x: number, y: number, z: number): void;
   /** eyes in the front car, or back out */ ride(id: number | null): void;
   redraw(): void; still: boolean;
+  /** rails came from a code */ coded(): void;
 }
 export interface Builder {
   readonly id: number; readonly inside: boolean;
@@ -39,7 +41,7 @@ const OK: ParkCheck = { ok: true };
 
 export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
   const { sim } = ctx, id = a.id, was = a.track ?? '', def = ATTRACTIONS.coaster, [w, d] = footprint(def.w, def.d, a.rot);
-  let track = was, can = new Map<Kind, { piece: Piece; check: ParkCheck }>(), home: string | null | undefined, wait = 0, test: { t: number; inside: boolean; hold: number } | null = null, stuckAt: number | null = null, shown: string | null = null;
+  let track = was, can = new Map<Kind, { piece: Piece; check: ParkCheck }>(), home: string | null | undefined, wait = 0, test: { t: number; inside: boolean; hold: number } | null = null, stuckAt: number | null = null, shown: string | null = null, /** the panel with the code is open; what it says */ coding: string | null = null;
   const f = [0, 0, 0, 0, 0, 0, 0, 0, 0], lay = (): Layout => layoutOf(track);
   const world = (x: number, y: number, z: number): [number, number, number] => { const [wx, wz] = place(def, a, x, z); return [wx, y, wz]; };
 
@@ -92,6 +94,12 @@ export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
     html({ btn }) {
       const l = lay(), free = sim.state.money === null, cost = sim.cost(command(track));
       if (test) return `<div class="bt-panel bt-holding pk-testbar">${I.train}<div class="bt-say"><b>Δοκιμαστική βόλτα</b><p>${test.inside ? 'Κρατήσου καλά!' : 'Κοίτα το τρένο'}</p></div>${test.inside ? '' : btn('rail:inside', `${I.eye}<span>Μπες μέσα</span>`, { cls: 'bt-wide' })}${btn('rail:stop', `${I.x}<span>Σταμάτα</span>`, { cls: 'bt-wide bt-go', tip: 'Σταμάτα', key: 'Esc' })}</div>`;
+      if (coding !== null) {
+        const mine = track ? trackCode(track) : '';
+        return `<div class="bt-panel pk-build pk-code"><div class="pk-bhead">${I.code}<div class="bt-say"><b>Κωδικός για τρενάκι</b><p role="status">${coding || 'Στείλε τον δικό σου σε έναν φίλο ή γράψε τον δικό του.'}</p></div>${btn('rail:code', I.x, { cls: 'bt-sq', label: 'Πίσω στις ράγες' })}</div>
+          ${mine ? `<div class="pk-coderow"><output aria-label="Ο κωδικός σου">${mine}</output>${btn('rail:copy', `${I.save}<span>Αντίγραψε</span>`, { cls: 'bt-wide' })}${'share' in navigator ? btn('rail:send', `${I.share}<span>Στείλε</span>`, { cls: 'bt-wide' }) : ''}</div>` : ''}
+          <div class="pk-coderow"><input type="text" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="TR-…" aria-label="Κωδικός από φίλο">${btn('rail:use', `${I.ok}<span>Φτιάξ’ το</span>`, { cls: 'bt-wide bt-go' })}</div></div>`;
+      }
       const piece = (k: Kind): string => {
         const { check } = can.get(k)!, off = l.closed || !check.ok, p = PIECES[k], why = l.closed ? 'Η διαδρομή έκλεισε' : check.ok ? '' : reason(check);
         return btn(`rail:add:${k}`, `${I[`rail_${k}`]}<span>${SHORT[k]}</span>${free ? '' : `<em>${euro(p.price)}</em>`}`, { cls: 'pk-piece', off, tip: why ? `${p.name}. ${why}` : p.name, label: `${p.name}${free ? '' : `, ${euro(p.price)}`}${why ? `. ${why}` : ''}`, x: ` data-piece="${k}"` });
@@ -99,7 +107,7 @@ export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
       const ready = l.closed && l.ride.stuck === null, rides = l.length > 11;
       return `<div class="bt-panel pk-build"><div class="pk-bhead"><div class="bt-say"><b>${track ? 'Φτιάξε τις ράγες' : 'Το τρενάκι σου'}</b><p role="status">${esc(say(l))}</p></div>${track ? feelings(l.feel) : ''}${free ? '' : `<div class="pk-bcost" role="img" aria-label="Ράγες: ${euro(cost)}"><b>${cost < 0 ? '+' : ''}${euro(Math.abs(cost))}</b><small>${cost < 0 ? 'παίρνεις πίσω' : 'οι ράγες'}</small></div>`}</div>
         <div class="pk-pieces" role="group" aria-label="Κομμάτια">${ORDER.map(piece).join('')}</div>
-        <div class="pk-brow">${btn('rail:back', `${I.undo}<span>Πίσω</span>`, { cls: 'bt-wide pk-back', off: !track, tip: 'Βγάλε το τελευταίο κομμάτι', key: 'Backspace', label: 'Πίσω: βγάλε το τελευταίο κομμάτι' })}${btn('rail:clear', I.trash, { cls: 'bt-sq', off: !track, tip: 'Από την αρχή' })}
+        <div class="pk-brow">${btn('rail:back', `${I.undo}<span>Πίσω</span>`, { cls: 'bt-wide pk-back', off: !track, tip: 'Βγάλε το τελευταίο κομμάτι', key: 'Backspace', label: 'Πίσω: βγάλε το τελευταίο κομμάτι' })}${btn('rail:clear', I.trash, { cls: 'bt-sq', off: !track, tip: 'Από την αρχή' })}${btn('rail:code', I.code, { cls: 'bt-sq', tip: 'Κωδικός για φίλους', label: 'Κωδικός: στείλε το τρενάκι σου ή φτιάξε ενός φίλου' })}
           ${l.closed ? '' : btn('rail:close', `${I.rail_close}<span>Κλείσε τη διαδρομή</span>`, { cls: `bt-wide${track.length > 3 ? ' bt-go' : ''}`, off: !track || !home, tip: 'Φτιάχνει μόνο του τον δρόμο ως τον σταθμό' })}
           ${btn('rail:test', `${I.train}<span>Δοκίμασε</span>`, { cls: 'bt-wide', off: !rides, tip: 'Στείλε το τρένο άδειο', key: 'Space' })}${btn('cancel', `${I.ok}<span>Τέλος</span>`, { cls: `bt-wide${ready ? ' bt-go' : ''}`, tip: 'Τέλος', key: 'Esc' })}</div></div>`;
     },
@@ -117,6 +125,14 @@ export function openBuilder(ctx: BuilderCtx, a: Attraction): Builder {
           track += way; ctx.say('place'); changed(false); startTest(false); break;
         }
         case 'test': if (lay().length > 11) startTest(false); break;
+        case 'code': coding = coding === null ? '' : null; ctx.redraw(); break;
+        case 'copy': void navigator.clipboard?.writeText(trackCode(track)).then(() => { coding = 'Αντιγράφηκε! Στείλε τον όπου θέλεις.'; }, () => { coding = 'Κράτα πατημένο τον κωδικό για να τον αντιγράψεις.'; }).then(() => { if (coding !== null) ctx.redraw(); }); break;
+        case 'send': navigator.share({ title: 'Τρελούπολη', text: `Φτιάξε το τρενάκι μου στην Τρελούπολη! Κωδικός: ${trackCode(track)}` }).catch(() => { /* the player thought better of it */ }); break;
+        case 'use': {
+          const t = readTrackCode(arg ?? ''), c = t && sim.check(command(t));
+          if (!t || !c || !c.ok) { ctx.say('nope'); coding = !t ? 'Αυτός ο κωδικός δεν είναι σωστός. Κοίτα τον ξανά!' : c && !c.ok && c.problem !== 'noMoney' ? 'Αυτό το τρενάκι δεν χωράει εδώ. Πήγαινε τον σταθμό πιο μέσα στο πάρκο.' : 'Δεν φτάνουν τα χρήματα για αυτό το τρενάκι.'; ctx.redraw(); break; }
+          coding = null; track = t; changed(false); ctx.say('place'); ctx.coded(); if (lay().closed) startTest(false); break;
+        }
       }
     },
     hint(p) {

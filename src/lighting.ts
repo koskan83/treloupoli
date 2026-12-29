@@ -17,6 +17,7 @@ const EVENING: Mood = {
 export interface Lighting {
   update(dt: number): void;
   setEvening(on: boolean, instant?: boolean): void;
+  /** 0..1, clouds in front of the sun */ setGloom(v: number): void;
   readonly glow: number;
   /** 0 = day, 1 = evening */
   readonly evening: number;
@@ -118,15 +119,16 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGPURenderer
   const n = screenUV.x.mul(5).sin().mul(0.035); // a gentle wave so the gradient is not a ruler-straight ramp
   scene.backgroundNode = mix(vec3(uTop as any), vec3(uBottom as any), screenUV.y.add(n).smoothstep(0.0, 0.95)) as any;
 
-  let k = 0, goal = 0, glow = 1;
+  let k = 0, goal = 0, glow = 1, gloom = 0;
   const a = new THREE.Color(), b = new THREE.Color();
   const lc = (x: number, y: number, out: THREE.Color): void => { out.copy(a.setHex(x)).lerp(b.setHex(y), k); };
   const ln = (x: number, y: number): number => x + (y - x) * k;
   const apply = (): void => {
-    lc(DAY.key, EVENING.key, key.color); key.intensity = ln(DAY.keyI, EVENING.keyI);
+    lc(DAY.key, EVENING.key, key.color); key.intensity = ln(DAY.keyI, EVENING.keyI) * (1 - 0.42 * gloom);
     lc(DAY.sky, EVENING.sky, hemi.color); lc(DAY.ground, EVENING.ground, hemi.groundColor); hemi.intensity = ln(DAY.hemiI, EVENING.hemiI);
     scene.environmentIntensity = ln(DAY.env, EVENING.env);
     lc(DAY.top, EVENING.top, uTop.value as THREE.Color); lc(DAY.bottom, EVENING.bottom, uBottom.value as THREE.Color);
+    if (gloom) { const d = gloom * (1 - k * 0.7); (uTop.value as THREE.Color).lerp(a.setHex(0x8fa6c6), d * 0.8); (uBottom.value as THREE.Color).lerp(a.setHex(0xd7dfe9), d * 0.8); hemi.color.lerp(a.setHex(0xdfe8f6), d * 0.5); }
     lc(DAY.shadowTint, EVENING.shadowTint, uTint.value as THREE.Color);
     if (!following) for (const [l, i] of lamps) l.intensity = i * k;
     uLamps.value = k;
@@ -198,6 +200,7 @@ export function buildLighting(scene: THREE.Scene, renderer: THREE.WebGPURenderer
     get glow() { return glow; },
     get evening() { return k; },
     setEvening(on, instant) { goal = on ? 1 : 0; if (instant) { k = goal; apply(); } },
+    setGloom(v) { if (Math.abs(v - gloom) < 0.004 && v !== 0 || v === gloom) return; gloom = v < 0.004 ? 0 : v; apply(); },
     update(dt) {
       if (k === goal) return;
       k = Math.abs(goal - k) < 0.002 ? goal : k + (goal - k) * (1 - Math.exp(-dt * 3.5));

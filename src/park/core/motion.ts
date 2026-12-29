@@ -29,7 +29,7 @@ const cupTurns = (c: number): number => -(4 + (c % 2));
 /** Turning angle or swing of the main moving part. */
 export function turnOf(type: RideType, t: number, n: number): number {
   if (type === 'pirate_ship') return Math.sin(t * 1.45) * 0.92 * swell(t, n, 8);
-  if (type === 'bumper_cars' || type === 'coaster') return 0;
+  if (type === 'bumper_cars' || type === 'coaster' || type === 'drop_tower' || isLoop(type)) return 0;
   return (travel(t, n) / (n - 4)) * TAU * TURNS[type]!;
 }
 
@@ -94,8 +94,70 @@ function carPose(i: number, t: number, n: number, out: Pose): Pose {
   return out;
 }
 
-/** The moving parts. carousel: 'deck', 'beast' 0..11. ferris_wheel: 'wheel', 'gondola' 0..7. teacups: 'plate', 'cup' 0..3. pirate_ship: 'ship'. bumper_cars: 'car' 0..7. coaster: 'train' 0..2, which needs its track. */
-export type RidePart = 'deck' | 'beast' | 'wheel' | 'gondola' | 'plate' | 'cup' | 'ship' | 'car' | 'train';
+// ---------------------------------------------------------------- drop tower: up, a moment of quiet, and down
+export const TOWER = { top: 11.5, r: 1.85, seat: 0.55 };
+const FALL: [t: number, y: number][] = [[0, 0], [9.5, 1], [12, 1], [13.5, 0.14], [15.8, 0.62], [16.4, 0.62], [17.6, 0.08], [19.4, 0.27], [21, 0.03], [23.4, 0]];
+export function towerY(t: number): number { for (let k = 1; k < FALL.length; k++) { const [b, y] = FALL[k], [a, x] = FALL[k - 1]; if (t < b) return (x + (y - x) * smooth((t - a) / (b - a))) * TOWER.top; } return 0; }
+
+// ---------------------------------------------------------------- rides on a closed way round their own ground: flume, haunted house, park train
+export type LoopType = 'flume' | 'haunted' | 'park_train';
+/** `a` = half its width, from z0 at the back to z1 in front, corners `r`; cars stand `gap` apart in the middle of the front, first one ahead, going to +x */
+export const LOOPS: Record<LoopType, { a: number; z0: number; z1: number; r: number; cars: number; gap: number; laps: number; base: number; top: number }> = {
+  flume: { a: 5.8, z0: -3.7, z1: 3.3, r: 1.6, cars: 3, gap: 2.75, laps: 1, base: 0.5, top: 3.9 },
+  haunted: { a: 4.7, z0: -2.6, z1: 3.3, r: 1.3, cars: 4, gap: 1.75, laps: 1, base: 0, top: 0 },
+  park_train: { a: 6.7, z0: -4.6, z1: 4.3, r: 2.2, cars: 4, gap: 2.25, laps: 2, base: 0, top: 0 },
+};
+export const isLoop = (t: string): t is LoopType => Object.hasOwn(LOOPS, t);
+const HALF = Math.PI / 2;
+export const loopLength = (k: LoopType): number => { const o = LOOPS[k]; return 4 * (o.a - o.r) + 2 * (o.z1 - o.z0 - 2 * o.r) + TAU * o.r; };
+/** height of the way: only the flume climbs, along its back, and comes down on the left */
+function loopY(k: LoopType, s: number): number {
+  const o = LOOPS[k]; if (!o.top) return o.base;
+  const side = o.z1 - o.z0 - 2 * o.r, back = o.a - o.r + HALF * o.r + side + HALF * o.r, left = back + 2 * (o.a - o.r) + HALF * o.r;
+  return o.base + (o.top - o.base) * (smooth((s - back + 1) / (2 * (o.a - o.r) - 0.4)) - smooth((s - left + 0.7) / (side + 1.6)));
+}
+/** x, z and heading `s` units on from the middle of the front */
+function flat(k: LoopType, s: number, out: number[]): void {
+  const { a, z0, z1, r } = LOOPS[k], w = a - r, d = z1 - z0 - 2 * r, q = HALF * r, L = loopLength(k); let u = ((s % L) + L) % L;
+  const corner = (cx: number, cz: number, from: number, v: number): void => { const h = from + v / r; out[0] = cx + Math.cos(h) * -r; out[1] = cz + Math.sin(h) * r; out[2] = h; };
+  if (u < w) { out[0] = u; out[1] = z1; out[2] = HALF; return; } u -= w;
+  if (u < q) { corner(a - r, z1 - r, HALF, u); return; } u -= q;
+  if (u < d) { out[0] = a; out[1] = z1 - r - u; out[2] = Math.PI; return; } u -= d;
+  if (u < q) { corner(a - r, z0 + r, Math.PI, u); return; } u -= q;
+  if (u < 2 * w) { out[0] = w - u; out[1] = z0; out[2] = Math.PI + HALF; return; } u -= 2 * w;
+  if (u < q) { corner(-a + r, z0 + r, Math.PI + HALF, u); return; } u -= q;
+  if (u < d) { out[0] = -a; out[1] = z0 + r + u; out[2] = TAU; return; } u -= d;
+  if (u < q) { corner(-a + r, z1 - r, TAU, u); return; } u -= q;
+  out[0] = u - w; out[1] = z1; out[2] = HALF;
+}
+const F0 = [0, 0, 0];
+/** A point beside, above and ahead of the place `s` on the way, turned with it. */
+export function onLoop(k: LoopType, s: number, x: number, y: number, z: number, out: Pose): Pose {
+  const L = loopLength(k), u = ((s % L) + L) % L; flat(k, u, F0);
+  const e = 0.05, up = LOOPS[k].top ? Math.atan2(loopY(k, Math.min(L, u + e)) - loopY(k, Math.max(0, u - e)), 2 * e) : 0, sy = Math.sin(F0[2]), cy = Math.cos(F0[2]), c = Math.cos(up), n = Math.sin(up);
+  const tx = sy * c, ty = n, tz = cy * c, ux = -sy * n, uy = c, uz = -cy * n, lx = cy, lz = -sy; // ahead, up, left
+  out.x = F0[0] + lx * x + ux * y + tx * z; out.y = loopY(k, u) + uy * y + ty * z; out.z = F0[1] + lz * x + uz * y + tz * z;
+  out.tilt = Math.asin(Math.min(1, Math.max(-1, uz))); out.yaw = Math.atan2(-lz, tz); out.roll = Math.atan2(-ux, uy);
+  return out;
+}
+/** Seconds from the front to every place of the flume: slow on the flat, slower up, fast down. */
+const N = 240; let flow: Float64Array | null = null;
+function flumeTimes(): Float64Array {
+  if (flow) return flow; flow = new Float64Array(N + 1); const L = loopLength('flume'), h = L / N; let v = 1.7;
+  const top = LOOPS.flume.top;
+  for (let i = 0; i < N; i++) { const y = loopY('flume', (i + 0.5) * h), rise = (loopY('flume', (i + 1) * h) - loopY('flume', i * h)) / h, want = rise > 0.02 ? 1.4 : rise < -0.02 ? 1.7 + 5.2 * (top - y) / top : 1.7; v += (want - v) * (want > v ? 0.5 : 0.09); flow[i + 1] = flow[i] + h / v; }
+  return flow;
+}
+/** Where car `i` is on its way after `t` of `n` seconds. All are the same time apart, so they never meet, and end where they began. */
+export function loopPlace(k: LoopType, i: number, t: number, n: number): number {
+  const o = LOOPS[k], L = loopLength(k), home = ((o.cars - 1) / 2 - i) * o.gap, part = travel(t, n) / (n - 4) * o.laps; if (k !== 'flume') return home + part * L;
+  const f = flumeTimes(), P = f[N], H = ((home / L) % 1 + 1) % 1 * N, j = Math.min(N - 1, Math.floor(H)), at = f[j] + (f[j + 1] - f[j]) * (H - j) + part * P, u = ((at % P) + P) % P;
+  let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (f[m] <= u) lo = m; else hi = m; }
+  return (lo + (u - f[lo]) / (f[hi] - f[lo])) * L / N;
+}
+
+/** The moving parts. carousel: 'deck', 'beast' 0..11. ferris_wheel: 'wheel', 'gondola' 0..7. teacups: 'plate', 'cup' 0..3. pirate_ship: 'ship'. bumper_cars: 'car' 0..7. coaster: 'train' 0..2, which needs its track. drop_tower: 'ring'. flume, haunted, park_train: 'boat' 0..2, 'cart' 0..3, 'wagon' 0..3 (0 = the engine). */
+export type RidePart = 'deck' | 'beast' | 'wheel' | 'gondola' | 'plate' | 'cup' | 'ship' | 'car' | 'train' | 'ring' | 'boat' | 'cart' | 'wagon';
 export function partPose(part: RidePart, i: number, t: number, n: number, out: Pose, track = ''): Pose {
   out.x = out.y = out.z = out.yaw = out.tilt = out.roll = 0;
   switch (part) {
@@ -108,6 +170,10 @@ export function partPose(part: RidePart, i: number, t: number, n: number, out: P
     case 'cup': { const s = travel(t, n) / (n - 4), q = (s * TURNS.teacups! + (i + 0.5) / 4) * TAU; out.x = Math.sin(q) * CUPS.r; out.z = Math.cos(q) * CUPS.r; out.yaw = q + s * TAU * cupTurns(i); break; }
     case 'ship': out.y = SHIP.hub; out.roll = turnOf('pirate_ship', t, n); break;
     case 'car': carPose(i, t, n, out); break;
+    case 'ring': out.y = towerY(t); out.yaw = TAU * smooth(t / 9.5); break;
+    case 'boat': onLoop('flume', loopPlace('flume', i, t, n), 0, 0, 0, out); break;
+    case 'cart': onLoop('haunted', loopPlace('haunted', i, t, n), 0, 0, 0, out); break;
+    case 'wagon': onLoop('park_train', loopPlace('park_train', i, t, n), 0, 0, 0, out); break;
     case 'train': carPoseOf(layoutOf(track), i, t, out); break;
   }
   return out;
@@ -121,11 +187,16 @@ export function seatIn(type: RideType, i: number): { part: RidePart; index: numb
     case 'pirate_ship': { const row = i >> 1, k = row < 4 ? 3 - row : row - 4, s = row < 4 ? -1 : 1; return { part: 'ship', index: 0, x: s * (0.45 + k * 1.02), y: -SHIP.floor, z: i & 1 ? 0.56 : -0.56, yaw: s < 0 ? Math.PI / 2 : -Math.PI / 2 }; }
     case 'bumper_cars': return { part: 'car', index: i, x: 0, y: 0.3, z: 0.32, yaw: 0 };
     case 'coaster': return { part: 'train', index: i >> 2, x: 0, y: 0, z: 0, yaw: 0 };
+    case 'drop_tower': { const w = Math.floor(i / 3) * HALF, k = ((i % 3) - 1) * 0.78, c = Math.cos(w), n = Math.sin(w); return { part: 'ring', index: 0, x: n * TOWER.r + c * k, y: TOWER.seat, z: c * TOWER.r - n * k, yaw: w }; }
+    case 'flume': return { part: 'boat', index: i >> 2, x: i & 1 ? -0.36 : 0.36, y: 0.12, z: i & 2 ? -0.1 : 0.95, yaw: 0 };
+    case 'haunted': return { part: 'cart', index: i >> 1, x: i & 1 ? -0.37 : 0.37, y: 0.28, z: 0.42, yaw: 0 };
+    case 'park_train': return { part: 'wagon', index: 1 + (i >> 2), x: i & 1 ? -0.4 : 0.4, y: 0.35, z: i & 2 ? -0.05 : 0.9, yaw: 0 };
   }
 }
 /** Where the root of the rider on seat `i` is, `t` seconds into a run of `n` seconds (t = 0: standing still). */
 export function seatPose(type: RideType, i: number, t: number, n: number, out: Pose, track = ''): Pose {
   if (type === 'coaster') return coasterSeat(layoutOf(track), i, t, out);
+  if (isLoop(type)) { const q = seatIn(type, i); return onLoop(type, loopPlace(type, q.index, t, n), q.x, q.y, q.z, out); }
   const s = seatIn(type, i), p = partPose(s.part, s.index, t, n, out), c = Math.cos(p.yaw), k = Math.sin(p.yaw), x = s.x * c + s.z * k, z = s.z * c - s.x * k;
   const cr = Math.cos(p.roll), sr = Math.sin(p.roll); // tilt of a part is always 0
   p.x += x * cr - s.y * sr; p.y += x * sr + s.y * cr; p.z += z; p.yaw += s.yaw;

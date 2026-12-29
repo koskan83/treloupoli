@@ -3,15 +3,15 @@ import * as THREE from 'three/webgpu';
 import { rbox } from '../geo';
 import { P } from '../palette';
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 const mats = new Map<string, THREE.MeshStandardMaterial>();
-const mat = (color: number, o: { glow?: boolean; see?: number; rough?: number } = {}): THREE.MeshStandardMaterial => {
-  const key = `${color} ${o.glow} ${o.see} ${o.rough}`; let m = mats.get(key);
-  if (!m) { mats.set(key, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.62, metalness: 0 }))); m.name = o.glow ? 'glow_prize' : 'prize'; if (o.see) { m.transparent = true; m.opacity = o.see; } }
+export const mat = (color: number, o: { glow?: boolean; see?: number; rough?: number; /** of the material, see park-toy.ts */ name?: string } = {}): THREE.MeshStandardMaterial => {
+  const key = `${color} ${o.glow} ${o.see} ${o.rough} ${o.name}`; let m = mats.get(key);
+  if (!m) { mats.set(key, (m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.62, metalness: 0 }))); m.name = o.name ?? (o.glow ? 'glow_prize' : 'prize'); if (o.see) { m.transparent = true; m.opacity = o.see; } }
   return m;
 };
-const GOLD = 0xffc23d, GOLD_DARK = 0xe89a1f, RAINBOW = [P.red, P.orange, P.yellow, P.green, P.blue, P.purple];
-class Maker {
+const GOLD = 0xffc23d, GOLD_DARK = 0xe89a1f; export const RAINBOW = [P.red, P.orange, P.yellow, P.green, P.blue, P.purple];
+export class Maker {
   readonly g = new THREE.Group();
   constructor(name: string) { this.g.name = name; }
   add(geo: THREE.BufferGeometry, m: THREE.Material, at: Vec = [0, 0, 0], turn: Vec = [0, 0, 0], size: number | Vec = 1): this {
@@ -24,7 +24,7 @@ class Maker {
 }
 type Vec2 = [number, number];
 /** round disc with soft edges */
-const disc = (r: number, h: number, b = 0.06): Vec2[] => [[0, 0], [r - b * 0.4, 0], [r, b * 0.5], [r, h - b], [r - b * 0.3, h - b * 0.3], [r - b, h], [0, h]];
+export const disc = (r: number, h: number, b = 0.06): Vec2[] => [[0, 0], [r - b * 0.4, 0], [r, b * 0.5], [r, h - b], [r - b * 0.3, h - b * 0.3], [r - b, h], [0, h]];
 
 /** bands of a rainbow from foot to foot, clouds at both ends */
 function rainbow(name: string, outer: number, band: number, deep: number, cloud: number): THREE.Group {
@@ -35,7 +35,7 @@ function rainbow(name: string, outer: number, band: number, deep: number, cloud:
   return m.g;
 }
 /** a rubber duck of gold on a round stand */
-function duck(name: string, k: number): THREE.Group {
+export function duck(name: string, k: number): THREE.Group {
   const m = new Maker(name), gold = mat(GOLD, { rough: 0.24 }), y = 0.62 * k, at = (x: number, h: number, z: number): Vec => [x * k, y + h * k, z * k];
   m.lathe(disc(0.8 * k, 0.2 * k, 0.07 * k), mat(P.white)).lathe(disc(0.62 * k, 0.3 * k, 0.05 * k), mat(P.purple), [0, 0.2 * k, 0]).lathe(disc(0.7 * k, 0.12 * k, 0.05 * k), mat(P.white), [0, 0.5 * k, 0]);
   m.ball(0.56 * k, gold, at(0, 0.36, -0.04), [0.92, 0.72, 1.08]).ball(0.24 * k, gold, at(0, 0.56, -0.56), [0.9, 0.75, 1]).ball(0.38 * k, gold, at(0, 0.98, 0.2));

@@ -28,6 +28,7 @@ Role colours: doctor = white coat + teal; nurse = pink/coral scrubs + white; han
 - public/models/characters/{doctor,nurse,patient_balloon,patient_spaghetti,patient_rainbow}.glb
 - public/models/props.glb : one top-level node per prop, named as below, each at the origin with identity transform
 - Colours come from materials/vertex colours or one small palette texture. No external textures.
+- Seasons are not new materials: uniforms `snow`, `autumn`, `sand`, `roof` in `src/render/world-toy.ts` tint what is there. Hospital: snow on the mountain levels, sand on the island ones.
 
 ## Scene: one GP room with corridor
 Room 6 x 5 tiles, behind it a corridor strip 6 x 2 tiles at the front (+Z). Camera looks from the front right, above.

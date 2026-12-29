@@ -1,6 +1,6 @@
-import type { AttractionType, ParkCommand, ParkMap, ParkState, Rot } from './types.ts';
+import type { AttractionType, HappeningKind, ParkCommand, ParkMap, ParkState, Rot, Season } from './types.ts';
 import { ATTRACTIONS, SCENERY, START_MONEY, isRide } from './catalog.ts';
-import { BEACH, FESTIVAL, NIGHT, RAILS, WOOD } from './levels-more.ts';
+import { BEACH, FESTIVAL, NIGHT, RAILS, SEASON, WOOD } from './levels-more.ts';
 
 /** Every level has one goal. turns = rides that people had, happy = visitors who went home happy, rides / shops = different ones that somebody has used. */
 export type ParkGoal = { kind: 'turns' | 'happy' | 'money' | /** taken for tickets and at the stands */ 'earned' | 'rating' | 'rides' | 'shops' | /** kinds of flowers, trees and so on */ 'pretty' | /** how many of them the player has put there */ 'decor' | /** things sold at the stands */ 'sold' | /** rides on coasters */ 'coaster' | /** visitors at one time */ 'crowd'; n: number };
@@ -9,7 +9,8 @@ export type Lesson = 'ride' | 'shops' | 'tidy' | 'pretty' | 'money' | 'coaster';
 export interface ParkLevel { /** stays the same for ever, for saves and stars; the number the player sees is parkLevelNo */ id: number; name: string; /** one or two short sentences for a child */ intro: string; money: number; /** visitors per minute at rating 50 */ arrivals: number; goal: ParkGoal; /** lost when the rating falls to this */ loseAt: number;
   /** minutes for 3 and for 2 stars; slower = 1 */ stars: [number, number];
   lesson?: Lesson; /** without it: the whole park */ map?: ParkMap; /** stands there from the start */ ready?: ParkCommand[];
-  /** only these can be built */ only?: AttractionType[]; /** at the start; without it 40 */ rating?: number; /** so many wrappers and cups lie about */ litter?: number; /** played by night */ evening?: boolean }
+  /** only these can be built */ only?: AttractionType[]; /** at the start; without it 40 */ rating?: number; /** so many wrappers and cups lie about */ litter?: number; /** played by night */ evening?: boolean;
+  /** with the newer rides, weather and happenings (days.ts) */ fresh?: true; /** all the time; without it they follow each other */ season?: Season; happenings?: HappeningKind[] }
 /** Visitors per minute in the free park */
 export const FREE_ARRIVALS = 14;
 /** Small park of 36 x 26 cells for the first lessons. */
@@ -44,6 +45,7 @@ export const PARK_CHAPTERS: ParkChapter[] = [
   { name: 'Η παραλία', about: 'Παγωτά, πειρατές και κάστρα στην άμμο', levels: BEACH },
   { name: 'Οι ράγες', about: 'Τρενάκια για μικρούς και για τολμηρούς', levels: RAILS },
   { name: 'Τα φώτα της νύχτας', about: 'Όλα λάμπουν όταν βραδιάζει', levels: NIGHT },
+  { name: 'Τέσσερις εποχές', about: 'Βροχή, ζέστη, χιόνι και καινούρια παιχνίδια', levels: SEASON },
   { name: 'Το μεγάλο φεστιβάλ', about: 'Για πολύ έμπειρους διευθυντές', levels: FESTIVAL },
 ];
 /** In the order they are played. */
@@ -65,7 +67,9 @@ export const parkLevelOf = (s: ParkState): ParkLevel | null => findParkLevel(s.l
 /** The number the player sees. */
 export const parkLevelNo = (id: number): number => PARK_LEVELS.findIndex((l) => l.id === id) + 1;
 /** May this be built in this level? */
-export const allowed = (s: ParkState, t: AttractionType): boolean => parkLevelOf(s)?.only?.includes(t) ?? true;
+export const allowed = (s: ParkState, t: AttractionType): boolean => { const l = parkLevelOf(s); return l?.only?.includes(t) ?? (!l || !!l.fresh || l.id === PARK_ENDLESS || !NEWER.includes(t)); };
+/** Came later than most levels, whose goals and times count on the first six: there they are not for sale. */
+export const NEWER: readonly AttractionType[] = ['drop_tower', 'flume', 'haunted', 'park_train'];
 export const ridesHere = (s: ParkState): number => (Object.keys(ATTRACTIONS) as AttractionType[]).filter((t) => isRide(t) && allowed(s, t)).length;
 const used = (s: ParkState, ride: boolean): number => new Set(s.attractions.filter((a) => isRide(a.type) === ride && a.open && a.served > 0).map((a) => a.type)).size;
 /** How far a goal is; `now` may pass `n`. A round of the endless game counts from its own beginning. */

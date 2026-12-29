@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { color, mix, positionWorld, uv, vec4 } from 'three/tsl';
 import { P } from '../palette';
 import { rbox, rng, roundedSlab, shade, vinyl } from '../geo';
-import { bakePieces, type Piece, type Toys } from './world-toy';
+import { U, bakePieces, type Piece, type Toys } from './world-toy';
 import type { GameMap } from '../core/types';
 import { doorSpot } from './world-shell';
 
@@ -24,7 +24,8 @@ export function buildGarden(toys: Toys, map: GameMap): THREE.Group {
   add(roundedSlab(W - 0.9, D - 0.9, 2.1, -1.5, 0.45, 0.14), vinyl(P.wood, 0.8), false);
   const grass = vinyl(P.green, 0.9);
   const n = (positionWorld.x.mul(0.9).sin() as any).mul(positionWorld.z.mul(0.75).add(positionWorld.x.mul(0.3)).sin()).mul(0.5).add(0.5);
-  grass.colorNode = mix(color(0x7dc279), color(0x6ab16b), n);
+  const green = mix(color(0x7dc279), color(0x6ab16b), n), gold = mix(color(0xb9bd62), color(0x9fb35f), n), white = mix(color(0xf3f7ff), color(0xdfe9f7), n);
+  grass.colorNode = mix(mix(mix(green, gold, U.autumn as any), mix(color(0xf3deae), color(0xe9cd96), n), U.sand as any), white, U.snow as any);
   add(roundedSlab(W + 0.18, D + 0.18, 2.5, GROUND, 0.62, 0.27), grass, false);
   // soft shadow of the whole toy on its table
   const under = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
@@ -83,7 +84,7 @@ export function buildGarden(toys: Toys, map: GameMap): THREE.Group {
   ]), trees, true);
   put('bush', (l) => bakePieces([[0, 0.36, 0, 0.5], [0.46, 0.24, 0.1, 0.36], [-0.42, 0.25, 0.12, 0.38], [0.05, 0.2, 0.36, 0.33], [0, 0.22, -0.34, 0.33]].map(([x, y, z, s]) => blob(x, y, z, s, l ? 1 : 3)).map((b) => piece(b, 0xffffff, 0.85, 1, leaf))), bushes, true);
   const blade = (l: number, rot: number, tilt: number, h: number): THREE.BufferGeometry => new THREE.CapsuleGeometry(0.036, h, 1, l ? 3 : 5).scale(1, 1, 0.7).translate(0, h / 2, 0).rotateZ(tilt).rotateY(rot);
-  put('tuft', (l) => bakePieces([blade(l, 0, 0.35, 0.17), blade(l, 2.1, 0.35, 0.2), blade(l, 4.2, 0.3, 0.15), blade(l, 1, 0, 0.23)].map((b) => piece(b, 0x5fb35e))), tufts, false);
+  put('tuft', (l) => bakePieces([blade(l, 0, 0.35, 0.17), blade(l, 2.1, 0.35, 0.2), blade(l, 4.2, 0.3, 0.15), blade(l, 1, 0, 0.23)].map((b) => piece(b, 0x5fb35e, 0.85, 0.05))), tufts, false);
   const petals = (hex: number, l: number): THREE.BufferGeometry => bakePieces([
     ...[0, 1, 2, 3, 4].map((i) => piece(new THREE.SphereGeometry(0.062, l ? 5 : 7, l ? 3 : 5).scale(1, 0.55, 1).translate(Math.cos(i * 1.2566) * 0.07, 0.15, Math.sin(i * 1.2566) * 0.07), hex, 0.7)),
     piece(new THREE.SphereGeometry(0.05, l ? 5 : 7, l ? 3 : 5).translate(0, 0.17, 0), hex === P.white ? P.yellow : P.cream, 0.7),

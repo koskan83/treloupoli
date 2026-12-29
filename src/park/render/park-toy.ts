@@ -19,7 +19,8 @@ const VARIANTS: Record<string, PaletteName[]> = {
 function pieceOf(o: THREE.Mesh, m: THREE.Matrix4, variant: number): [Piece, boolean][] {
   return ([o.material].flat() as THREE.MeshStandardMaterial[]).map((mat) => {
     const see = mat.transparent || mat.opacity < 1, name = mat.name.replace(/[._]\d+$/, ''), bulb = name === 'glow_bulb', glow = name.startsWith('glow_'), v = VARIANTS[name];
-    return [{ geo: o.geometry, matrix: m, color: v ? new THREE.Color(P[v[variant % v.length]]) : mat.color, rough: mat.roughness, fx: see ? [Math.min(mat.opacity, 0.6), 0, 0, 0] : [glow ? (bulb ? 0.5 : 1) : 0, 0, bulb ? 0.85 : 0, 0] }, see];
+    const leafy = o.userData.leafy ? 0.25 : 0;
+    return [{ geo: o.geometry, matrix: m, color: v ? new THREE.Color(P[v[variant % v.length]]) : mat.color, rough: mat.roughness, fx: see ? [Math.min(mat.opacity, 0.6), 0, 0, 0] : [glow ? (bulb ? 0.5 : 1) : 0, 0, bulb ? 0.85 : 0, leafy] }, see];
   });
 }
 function bake(node: THREE.Object3D, name: string, local: THREE.Matrix4, variant: number): ParkBaked {
@@ -57,7 +58,7 @@ export function buildParkLibrary(gltf: { scene: THREE.Object3D } | null, placeho
   };
   const node = (name: string): THREE.Object3D => {
     let n = nodes.get(name);
-    if (!n) { n = gltf?.scene.getObjectByName(name) ?? placeholder(name); n.updateMatrix(); nodes.set(name, n); }
+    if (!n) { n = gltf?.scene.getObjectByName(name) ?? placeholder(name); n.updateMatrix(); nodes.set(name, n); if (name === 'park_tree') n.traverse((o) => { o.userData.leafy = true; }); } // its leaves sway and turn
     return n;
   };
   const make = (key: string, n: THREE.Object3D, local: THREE.Matrix4, variant: number): ParkBaked => {

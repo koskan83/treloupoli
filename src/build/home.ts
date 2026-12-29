@@ -69,7 +69,8 @@ export function savesPage(btn: Button, desk: SaveDesk, state: 'busy' | 'saved' |
     : btn('save', `${state === 'saved' ? I.ok : I.save}<span>${state === 'busy' ? 'Μισό λεπτό…' : state === 'saved' ? 'Αποθηκεύτηκε!' : has ? 'Αποθήκευσε ξανά' : 'Αποθήκευσε τώρα'}</span>`, { cls: `bt-wide bt-savenow ${state === 'saved' ? 'done' : 'bt-go'}`, label: state === 'saved' ? 'Αποθηκεύτηκε' : has ? `Αποθήκευσε ξανά, στη θέση ${own}` : 'Αποθήκευσε τώρα' });
   return innerPage(btn, 'Αποθηκευμένα', `${state === 'full' ? `<p class="bt-tipline" role="alert">Δεν χωράει άλλο σε αυτή τη συσκευή. Σβήσε ένα παλιό και δοκίμασε ξανά.</p>` : ''}
     <ul class="bt-slots">${cards.join('')}</ul>${auto ? `<div class="bt-autosave"><h3>Το προηγούμενο παιχνίδι σου</h3><ul class="bt-slots one">${card(auto)}</ul></div>` : ''}
-    <p class="bt-note">Το παιχνίδι σου σώζεται και μόνο του κάθε λίγο. Εδώ κρατάς όσα θέλεις να ξαναβρείς.</p>`, 'bt-saves', now);
+    <div class="bt-files">${game ? btn('tofile', `${I.toFile}<span>Κράτα το σε αρχείο</span>`, { cls: 'bt-wide', label: 'Κράτα το παιχνίδι που παίζεις σε αρχείο' }) : ''}${btn('fromfile', `${I.fromFile}<span>Άνοιξε από αρχείο</span>`, { cls: 'bt-wide', label: 'Άνοιξε ένα παιχνίδι από αρχείο' })}</div>
+    <p class="bt-note">Με ένα αρχείο το παίρνεις και σε άλλη συσκευή. Το παιχνίδι σου σώζεται και μόνο του κάθε λίγο. Εδώ κρατάς όσα θέλεις να ξαναβρείς.</p>`, 'bt-saves', now);
 }
 /** On a phone the chapters are a strip that slides: the open one is always in sight. */
 export function showTab(root: HTMLElement): void {

@@ -29,6 +29,7 @@ import { audio } from './audio/engine';
 import { HospitalSound } from './audio/hospital';
 import type { Audio } from './audio/types';
 import './small.css';
+import './offline';
 
 const q = new URLSearchParams(location.search);
 const STEP = 1 / TICKS_PER_SECOND;

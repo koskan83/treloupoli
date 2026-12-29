@@ -18,14 +18,14 @@ import { euro } from './texts';
 const LOCK = ALL.lock, FLAG = ALL.flag;
 
 export type NewPark = `level${number}` | 'free' | 'demo';
-export type Card = 'start' | 'menu' | 'won' | 'lost' | 'prizes';
+export type Card = 'start' | 'menu' | 'won' | 'lost' | 'prizes' | 'album';
 
 /** The level the menu points at when nobody has chosen: the first one not won yet. */
 export const nextLevel = (): number => (PARK_LEVELS.find((l) => !starsOf(l.id) && levelOpen(l.id)) ?? PARK_LEVELS[0]).id;
 const FACE: Record<number, string> = { 11: 'carousel', 12: 'popcorn', 13: 'toilets', 14: 'teacups', 15: 'fountain', 1: 'ferris_wheel', 2: 'pirate_ship', 3: 'carousel', 4: 'balloons', 5: 'bumper_cars', 16: 'coaster',
   21: 'carousel', 22: 'lemonade', 23: 'topiary', 24: 'park_bin', 25: 'ferris_wheel', 26: 'coaster', 27: 'park_lamp', 28: 'park_tree', 29: 'ice_cream', 30: 'popcorn', 31: 'pirate_ship', 32: 'park_bench', 33: 'flag_pole', 34: 'park_bin', 35: 'pirate_ship', 36: 'balloons',
   37: 'coaster', 38: 'coaster', 39: 'ferris_wheel', 40: 'teacups', 41: 'park_lamp', 42: 'bumper_cars', 43: 'pirate_ship', 44: 'coaster', 45: 'park_lamp', 46: 'balloons', 47: 'bumper_cars', 48: 'park_bench', 49: 'carousel', 50: 'popcorn', 51: 'ferris_wheel', 52: 'fountain',
-  53: 'balloons', 54: 'ice_cream', 55: 'carousel', 56: 'teacups', 57: 'flower_bed', 58: 'ferris_wheel', 59: 'fountain' };
+  53: 'balloons', 54: 'ice_cream', 55: 'carousel', 56: 'teacups', 57: 'flower_bed', 58: 'ferris_wheel', 59: 'fountain', 60: 'carousel', 61: 'flume', 62: 'haunted', 63: 'park_train', 64: 'drop_tower' };
 export const chapterOf = (id: number): number => Math.max(0, PARK_CHAPTERS.findIndex((c) => c.levels.some((l) => l.id === id)));
 /** the level to show when a chapter is opened */
 export const firstIn = (chapter: number): number => { const all = PARK_CHAPTERS[chapter]?.levels ?? PARK_CHAPTERS[0].levels; return (all.find((l) => levelOpen(l.id) && !starsOf(l.id)) ?? all[0]).id; };
